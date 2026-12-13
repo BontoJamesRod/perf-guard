@@ -10,6 +10,11 @@ permissions:
   contents: read
   pull-requests: write
 
+# A new push cancels the run for the previous push, so two runs never race to create the comment.
+concurrency:
+  group: perf-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   perf-guard:
     runs-on: ubuntu-latest

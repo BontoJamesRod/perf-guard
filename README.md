@@ -21,9 +21,18 @@ jobs:
       - uses: BontoJamesRod/perf-guard@v1
 ```
 
-If your site needs a build step, has several pages, or needs hard limits:
+Same file with more options, for a site that needs a build step, has several pages, or needs hard limits:
 
 ```yaml
+# Optional: a new push cancels the previous run, so two runs never race to create the comment.
+concurrency:
+  group: perf-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  perf-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - uses: BontoJamesRod/perf-guard@v1
         with:
           build-command: npm ci && npm run build
