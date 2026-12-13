@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { parseOptions, parsePages, parseSitePath } from '../src/inputs';
+
+/** Simulates @actions/core getInput: unset inputs are empty strings. */
+const inputs = (values: Record<string, string>) => (name: string) => values[name] ?? '';
+
+describe('parseOptions', () => {
+  it('uses the defaults when inputs are empty', () => {
+    expect(parseOptions(inputs({}))).toEqual({
+      path: '.',
+      buildCommand: '',
+      pages: ['/'],
+      runs: 3,
+      maxScoreDrop: 5,
+      budgets: {},
+    });
+  });
+
+  it('reads every input', () => {
+    const options = parseOptions(
+      inputs({
+        path: 'dist',
+        'build-command': ' npm ci && npm run build ',
+        pages: '/\n/about.html',
+        runs: '5',
+        'max-score-drop': '2.5',
+        budgets: 'lcp: 2500',
+      }),
+    );
+    expect(options).toEqual({
+      path: 'dist',
+      buildCommand: 'npm ci && npm run build',
+      pages: ['/', '/about.html'],
+      runs: 5,
+      maxScoreDrop: 2.5,
+      budgets: { lcp: 2500 },
+    });
+  });
+
+  it('rejects bad numbers with a helpful message', () => {
+    expect(() => parseOptions(inputs({ runs: '0' }))).toThrow('"runs" must be a whole number of at least 1. Got "0".');
+    expect(() => parseOptions(inputs({ runs: '2.5' }))).toThrow(/whole number/);
+    expect(() => parseOptions(inputs({ 'max-score-drop': 'five' }))).toThrow(/"max-score-drop" must be a number/);
+  });
+});
+
+describe('parsePages', () => {
+  it('splits on commas and newlines, trims, and removes duplicates', () => {
+    expect(parsePages(' /, /blog/ \n/\n')).toEqual(['/', '/blog/']);
+  });
+
+  it('requires a leading slash', () => {
+    expect(() => parsePages('about.html')).toThrow(/must start with "\/"/);
+  });
+});
+
+describe('parseSitePath', () => {
+  it('accepts folders inside the repo', () => {
+    expect(parseSitePath('demo')).toBe('demo');
+    expect(parseSitePath('')).toBe('.');
+  });
+
+  it('rejects paths that leave the repo', () => {
+    expect(() => parseSitePath('/etc')).toThrow();
+    expect(() => parseSitePath('../other-repo')).toThrow();
+    expect(() => parseSitePath('site/../../x')).toThrow();
+  });
+});

@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { findPerfGuardComment, MARKER } from '../src/comment';
+
+describe('findPerfGuardComment', () => {
+  it('finds the comment that starts with the hidden marker', () => {
+    const comments = [
+      { id: 1, body: 'Looks good to me!' },
+      { id: 2, body: `${MARKER}\n### ✅ Perf Guard: no performance regressions` },
+      { id: 3, body: null },
+    ];
+    expect(findPerfGuardComment(comments)?.id).toBe(2);
+  });
+
+  it('returns undefined when Perf Guard has not commented yet', () => {
+    expect(findPerfGuardComment([{ id: 1, body: 'hi' }, { id: 2 }])).toBeUndefined();
+    expect(findPerfGuardComment([])).toBeUndefined();
+  });
+
+  it('ignores comments that only mention the marker later on', () => {
+    expect(findPerfGuardComment([{ id: 5, body: `Why does the bot write ${MARKER}?` }])).toBeUndefined();
+  });
+
+  it('picks the oldest one if there are several, so it keeps editing the same comment', () => {
+    expect(findPerfGuardComment([{ id: 7, body: MARKER }, { id: 9, body: MARKER }])?.id).toBe(7);
+  });
+});

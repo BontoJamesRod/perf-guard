@@ -1,0 +1,40 @@
+name: 'Perf Guard'
+description: 'Runs Lighthouse on the base branch and the pull request, comments the Core Web Vitals diff, and fails slow changes.'
+author: 'BontoJamesRod'
+branding:
+  icon: 'zap'
+  color: 'orange'
+
+inputs:
+  path:
+    description: 'Folder with the built static site, relative to the repo root (for example "." or "dist").'
+    required: false
+    default: '.'
+  build-command:
+    description: 'Optional shell command that builds the site (for example "npm ci && npm run build"). It runs once for the base branch and once for the pull request, from the repo root.'
+    required: false
+    default: ''
+  pages:
+    description: 'Pages to test, one per line or comma-separated (for example "/" and "/about.html").'
+    required: false
+    default: '/'
+  runs:
+    description: 'Lighthouse runs per page and per build. The median is reported.'
+    required: false
+    default: '3'
+  max-score-drop:
+    description: 'Fail if the Lighthouse performance score drops by more than this many points.'
+    required: false
+    default: '5'
+  budgets:
+    description: 'Optional limits for the pull request build, one per line: "lcp: 2500" (ms), "tbt: 300" (ms), "cls: 0.1", "total-kb: 1500".'
+    required: false
+    default: ''
+  github-token:
+    description: 'Token used to post the pull request comment. Needs "pull-requests: write".'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: 'node24'
+  main: 'dist/index.js'

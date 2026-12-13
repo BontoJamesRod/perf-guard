@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { comparePage } from '../src/compare';
+import { formatChange, formatFailure, formatReport, type ReportContext } from '../src/format';
+import { KB, MB, run } from './helpers';
+
+const ctx: ReportContext = {
+  runs: 3,
+  maxScoreDrop: 5,
+  hasBudgets: false,
+  beforeLabel: '`main` (1a2b3c4)',
+  afterLabel: 'this PR (5d6e7f8)',
+  lighthouseVersion: '13.8.0',
+};
+
+// The example from the project brief: a PR that adds a 4.2 MB hero image.
+const before = run({
+  score: 100,
+  lcp: 1100,
+  cls: 0,
+  tbt: 20,
+  bytes: 410 * KB,
+  resources: [{ path: '/', bytes: 5 * KB }],
+});
+const after = run({
+  score: 82,
+  lcp: 2900,
+  cls: 0,
+  tbt: 40,
+  bytes: 4.6 * MB,
+  resources: [
+    { path: '/', bytes: 5 * KB },
+    { path: '/img/hero.png', bytes: 4.2 * MB },
+  ],
+});
+
+describe('formatReport', () => {
+  it('renders the slow-PR example from the brief', () => {
+    const page = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} });
+    expect(formatReport([page], ctx)).toBe(
+      [
+        '<!-- perf-guard -->',
+        '### ❌ Perf Guard: performance got worse',
+        '',
+        '**`/`** · mobile · median of 3 runs',
+        '',
+        '| Metric | Before | After | Change |',
+        '|---|---:|---:|---|',
+        '| Performance score | 100 | 82 | ⚠️ −18 |',
+        '| LCP (Largest Contentful Paint) | 1.1 s | 2.9 s | ⚠️ +1.8 s |',
+        '| CLS (Cumulative Layout Shift) | 0.00 | 0.00 | ✅ |',
+        '| TBT (Total Blocking Time) | 20 ms | 40 ms | +20 ms |',
+        '| Page weight | 410 KB | 4.6 MB | ⚠️ +4.2 MB |',
+        '',
+        '**Biggest new or grown files:** `/img/hero.png` (4.2 MB, new)',
+        '',
+        '- ❌ Performance score dropped 18 points (limit: 5).',
+        '',
+        '<sub>Before: `main` (1a2b3c4) · After: this PR (5d6e7f8) · Lighthouse 13.8.0 lab test with simulated mobile throttling · ⚠️ = worse by more than normal run-to-run noise</sub>',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('renders a passing report, mentioning budgets when there are some', () => {
+    const page = comparePage('/', before, run({ ...before, tbt: 30 }), { maxScoreDrop: 5, budgets: { lcp: 2500 } });
+    const report = formatReport([page], { ...ctx, hasBudgets: true });
+    expect(report).toContain('### ✅ Perf Guard: no performance regressions');
+    expect(report).toContain("- ✅ Score didn't drop more than 5 points and all budgets were met.");
+    expect(report).not.toContain('Biggest new or grown files');
+  });
+
+  it('starts with the hidden marker so the comment can be found again', () => {
+    expect(formatReport([], ctx).startsWith('<!-- perf-guard -->\n')).toBe(true);
+  });
+
+  it('has one section per page and fails if any page fails', () => {
+    const ok = comparePage('/', before, before, { maxScoreDrop: 5, budgets: {} });
+    const bad = comparePage('/about.html', before, after, { maxScoreDrop: 5, budgets: {} });
+    const report = formatReport([ok, bad], { ...ctx, runs: 1 });
+    expect(report).toContain('**`/`** · mobile · median of 1 run\n');
+    expect(report).toContain('**`/about.html`**');
+    expect(report).toContain('### ❌');
+  });
+});
+
+describe('formatChange', () => {
+  it('shows a green check for improvements', () => {
+    const [score] = comparePage('/', run({ score: 70 }), run({ score: 95 }), { maxScoreDrop: 5, budgets: {} }).metrics;
+    expect(formatChange(score!)).toBe('✅ +25');
+  });
+});
+
+describe('formatFailure', () => {
+  it('explains each kind of failure in the budget unit', () => {
+    expect(formatFailure({ kind: 'budget', key: 'lcp', actual: 2912, limit: 2500 })).toBe('LCP is 2.9 s, over the budget of 2.5 s.');
+    expect(formatFailure({ kind: 'budget', key: 'tbt', actual: 450, limit: 300 })).toBe('TBT is 450 ms, over the budget of 300 ms.');
+    expect(formatFailure({ kind: 'budget', key: 'cls', actual: 0.153, limit: 0.1 })).toBe('CLS is 0.15, over the budget of 0.1.');
+    expect(formatFailure({ kind: 'budget', key: 'total-kb', actual: 4710.4, limit: 1500 })).toBe(
+      'Page weight is 4710 KB, over the budget of 1500 KB.',
+    );
+  });
+});

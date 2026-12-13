@@ -1,0 +1,41 @@
+{
+  "name": "perf-guard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitHub Action that runs Lighthouse on the base branch and the pull request, comments the Core Web Vitals diff, and fails slow changes.",
+  "type": "module",
+  "license": "MIT",
+  "author": "BontoJamesRod",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BontoJamesRod/perf-guard.git"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "build": "ncc build src/main.ts -o dist --license licenses.txt --minify",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "compare-local": "tsx scripts/compare-local.ts"
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "@actions/github": "^9.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@vercel/ncc": "^0.45.1",
+    "chrome-launcher": "1.2.3",
+    "eslint": "^10.17.0",
+    "lighthouse": "13.8.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}
