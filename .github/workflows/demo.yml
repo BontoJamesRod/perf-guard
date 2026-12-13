@@ -1,0 +1,23 @@
+# Runs Perf Guard on the demo/ site for every pull request in this repo.
+# `uses: ./` means "the action in this repo", so each PR also tests its own version of Perf Guard.
+# In another repo you would write `uses: BontoJamesRod/perf-guard@v1` instead.
+name: Perf Guard demo
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  perf-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          path: demo
+          budgets: |
+            lcp: 2500
+            total-kb: 1500

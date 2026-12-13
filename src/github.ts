@@ -1,0 +1,34 @@
+import { findPerfGuardComment, type CommentLike } from './comment';
+
+/** The three comment operations we need. An interface, so tests can pass a fake instead of the GitHub API. */
+export interface CommentsApi {
+  list(): Promise<CommentLike[]>;
+  create(body: string): Promise<void>;
+  update(commentId: number, body: string): Promise<void>;
+}
+
+/** Edit Perf Guard's earlier comment if there is one; otherwise post a new one. One comment per PR, no spam. */
+export async function upsertComment(api: CommentsApi, body: string): Promise<'created' | 'updated'> {
+  const existing = findPerfGuardComment(await api.list());
+  if (existing) {
+    await api.update(existing.id, body);
+    return 'updated';
+  }
+  await api.create(body);
+  return 'created';
+}
+
+/** The parts of the pull_request event payload we read. */
+export interface PullRequestInfo {
+  number: number;
+  base: { sha: string; ref: string; repo: { full_name: string } };
+  head: { sha: string; ref: string; repo: { full_name: string } | null };
+}
+
+/**
+ * PRs from forks get a read-only GITHUB_TOKEN (so strangers can't use your token), which means we can't comment.
+ * `head.repo` is null when the fork was deleted.
+ */
+export function isFromFork(pr: PullRequestInfo): boolean {
+  return pr.head.repo?.full_name !== pr.base.repo.full_name;
+}
