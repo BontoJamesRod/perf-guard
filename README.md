@@ -56,9 +56,33 @@ jobs:
 | `runs` | `3` | Lighthouse runs per page and per build. The report shows the median. |
 | `max-score-drop` | `5` | Fail if the performance score drops by more than this many points. |
 | `budgets` | *(none)* | Hard limits for the PR build, one per line: `lcp` (ms), `tbt` (ms), `cls`, `total-kb` (KB). |
+| `comment` | `true` | Post the report as a PR comment. `false` writes it only to the job summary. |
+| `fail-on-problems` | `true` | `false` turns on **report-only mode**: problems show as warnings, the comment says so, and the check passes. Handy while you tune budgets. |
 | `github-token` | `${{ github.token }}` | Token used to post the comment. Needs `pull-requests: write`. |
 
-The check **fails** if the score drops by more than `max-score-drop` on any page, or if any budget is broken.
+The check **fails** if the score drops by more than `max-score-drop` on any page, or if any budget is broken (unless `fail-on-problems` is `false`).
+
+## Outputs
+
+| Output | What it holds |
+|---|---|
+| `passed` | `"true"` if every page stayed within the score limit and budgets, else `"false"`. Set in report-only mode too. |
+| `problems` | One line per problem, like `/: LCP is 3.1 s, over the budget of 2.5 s.` Empty when passed. |
+| `report` | The Markdown report (same as the comment and job summary). |
+| `results` | JSON with each page's before/after medians, change and verdict (`same`, `noise`, `better`, `worse`) per metric. |
+
+For example, report-only on every PR, but block PRs labelled `release`:
+
+```yaml
+      - uses: BontoJamesRod/perf-guard@v1
+        id: perf
+        with:
+          fail-on-problems: false
+      - if: steps.perf.outputs.passed == 'false' && contains(github.event.pull_request.labels.*.name, 'release')
+        run: |
+          echo "LCP after: ${{ fromJSON(steps.perf.outputs.results).pages[0].metrics.lcp.after }} ms"
+          exit 1
+```
 
 ## How it works
 
@@ -114,7 +138,7 @@ The numbers above come from a local end-to-end run (`npm run e2e`). Numbers on G
 npm ci
 npm run check          # lint + typecheck + unit tests
 npm run compare-local -- path/to/before path/to/after   # real Lighthouse on two local folders
-npm run e2e            # builds dist/ and runs it end to end with a fake GitHub API and real Chrome
+npm run e2e            # builds dist/ and runs it end to end with a fake GitHub API and real Chrome (set CHROME_PATH if Chrome isn't found)
 npm run build          # bundle src/ into dist/ (commit dist/: GitHub runs it directly)
 ```
 
@@ -127,8 +151,18 @@ npm run build          # bundle src/ into dist/ (commit dist/: GitHub runs it di
 | `src/stats.ts` · `src/metrics.ts` | Median, and the numbers taken from Lighthouse's JSON result |
 | `src/compare.ts` · `src/budgets.ts` | Before/after comparison, noise thresholds, failures |
 | `src/format.ts` · `src/units.ts` | The markdown report |
+| `src/outputs.ts` | The `passed`, `problems` and `results` outputs |
 | `src/comment.ts` · `src/github.ts` | Hidden marker, create-or-update comment, fork detection |
 | `src/git.ts` · `src/inputs.ts` · `src/exec.ts` | Base checkout, input validation, running commands |
+
+## Releasing
+
+`dist/` must be committed and up to date (CI checks this). To ship a version:
+
+1. Publish a GitHub release with a tag like `v1.2.0` on `main`.
+2. [`.github/workflows/release.yml`](.github/workflows/release.yml) checks that `dist/` matches the source at that tag, then moves the major tag (`v1`) to it, so everyone on `@v1` gets the update.
+
+Breaking input changes go in a new major (`v2`).
 
 ## License
 

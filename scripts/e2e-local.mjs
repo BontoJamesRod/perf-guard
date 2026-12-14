@@ -8,6 +8,7 @@
 //   node scripts/e2e-local.mjs text                    # expects: comment posted, check passes
 //   node scripts/e2e-local.mjs slow --twice            # also checks the 2nd run edits the same comment
 //   node scripts/e2e-local.mjs text --build            # also tests the build-command input
+//   node scripts/e2e-local.mjs slow --report-only      # fail-on-problems: false, so the check passes with a warning
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -20,8 +21,10 @@ const scenario = process.argv[2];
 const twice = process.argv.includes('--twice');
 // --build: copy the site to public/ with a build command, to test the build-command input too.
 const build = process.argv.includes('--build');
+// --report-only: set fail-on-problems to false; a slow PR then still reports problems but exits 0.
+const reportOnly = process.argv.includes('--report-only');
 if (scenario !== 'slow' && scenario !== 'text') {
-  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build]');
+  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build] [--report-only]');
   process.exit(2);
 }
 
@@ -115,6 +118,8 @@ writeFileSync(
 async function runAction(attempt) {
   const summary = path.join(tmp, `summary-${attempt}.md`);
   writeFileSync(summary, '');
+  const outputFile = path.join(tmp, `outputs-${attempt}.txt`);
+  writeFileSync(outputFile, '');
   const env = {
     ...process.env,
     GITHUB_ACTIONS: 'true',
@@ -124,6 +129,7 @@ async function runAction(attempt) {
     GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
     GITHUB_WORKSPACE: workspace,
     GITHUB_STEP_SUMMARY: summary,
+    GITHUB_OUTPUT: outputFile,
     RUNNER_TEMP: path.join(tmp, 'runner-temp'),
     // Inputs arrive as INPUT_<NAME> environment variables, exactly like on GitHub.
     INPUT_PATH: build ? 'public' : 'demo',
@@ -132,12 +138,13 @@ async function runAction(attempt) {
     'INPUT_MAX-SCORE-DROP': '5',
     INPUT_BUDGETS: 'lcp: 2500\ntotal-kb: 1500',
     'INPUT_BUILD-COMMAND': build ? 'mkdir -p public && cp -r demo/. public/' : '',
+    'INPUT_FAIL-ON-PROBLEMS': reportOnly ? 'false' : 'true',
     'INPUT_GITHUB-TOKEN': 'fake-token-for-local-test',
   };
   const code = await new Promise((resolve) => {
     spawn('node', [path.join(repoRoot, 'dist/index.js')], { cwd: workspace, env, stdio: 'inherit' }).on('close', resolve);
   });
-  return { code, summary: readFileSync(summary, 'utf8') };
+  return { code, summary: readFileSync(summary, 'utf8'), outputs: readFileSync(outputFile, 'utf8') };
 }
 
 const first = await runAction(1);
@@ -145,12 +152,15 @@ const second = twice ? await runAction(2) : undefined;
 api.close();
 
 const last = second ?? first;
-const expectedCode = scenario === 'slow' ? 1 : 0;
+const expectedCode = scenario === 'slow' && !reportOnly ? 1 : 0;
 const checks = [
   [`exit code is ${expectedCode}`, last.code === expectedCode && first.code === expectedCode],
   ['exactly one PR comment exists', comments.length === 1],
   ['comment starts with the hidden marker', comments[0]?.body.startsWith('<!-- perf-guard -->')],
   ['job summary has the report', last.summary.includes('Perf Guard')],
+  [`"passed" output is ${scenario === 'text'}`, new RegExp(`^passed<<.+\\n${scenario === 'text'}\\n`, 'm').test(last.outputs)],
+  ...(reportOnly ? [['comment says report-only mode', comments[0]?.body.includes('report-only mode')]] : []),
+  ['"results" output is set', /^results<</m.test(last.outputs)],
   [twice ? 'second run updated the comment (PATCH), no new POST' : 'first run created the comment (POST)',
     twice ? requests.filter((r) => r.startsWith('PATCH')).length === 1 && requests.filter((r) => r.startsWith('POST')).length === 1
           : requests.some((r) => r.startsWith('POST'))],

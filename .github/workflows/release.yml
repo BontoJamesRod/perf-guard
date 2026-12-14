@@ -1,0 +1,44 @@
+# When a release like v1.2.0 is published, move the major tag (v1) to it,
+# so everyone using `BontoJamesRod/perf-guard@v1` gets the new version.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move-major-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag looks like v1.2.3
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag \"$TAG\" must look like v1.2.3."
+            exit 1
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # Never point v1 at a commit whose dist/ doesn't match its source.
+      - name: Check dist/ is up to date
+        run: |
+          npm ci
+          npm run build
+          git diff --exit-code -- dist/ || (echo "::error::dist/ is out of date at this tag." && exit 1)
+      - name: Move the major tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          MAJOR="${TAG%%.*}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$MAJOR" -m "$MAJOR → $TAG" "$TAG^{commit}"
+          git push --force origin "refs/tags/$MAJOR"
+          echo "Moved $MAJOR to $TAG ($(git rev-parse --short "$TAG^{commit}"))." >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseOptions, parsePages, parseSitePath } from '../src/inputs';
+import { parseBoolean, parseOptions, parsePages, parseSitePath } from '../src/inputs';
 
 /** Simulates @actions/core getInput: unset inputs are empty strings. */
 const inputs = (values: Record<string, string>) => (name: string) => values[name] ?? '';
@@ -13,6 +13,8 @@ describe('parseOptions', () => {
       runs: 3,
       maxScoreDrop: 5,
       budgets: {},
+      comment: true,
+      failOnProblems: true,
     });
   });
 
@@ -25,6 +27,8 @@ describe('parseOptions', () => {
         runs: '5',
         'max-score-drop': '2.5',
         budgets: 'lcp: 2500',
+        comment: 'false',
+        'fail-on-problems': ' FALSE ',
       }),
     );
     expect(options).toEqual({
@@ -34,6 +38,8 @@ describe('parseOptions', () => {
       runs: 5,
       maxScoreDrop: 2.5,
       budgets: { lcp: 2500 },
+      comment: false,
+      failOnProblems: false,
     });
   });
 
@@ -64,5 +70,17 @@ describe('parseSitePath', () => {
     expect(() => parseSitePath('/etc')).toThrow();
     expect(() => parseSitePath('../other-repo')).toThrow();
     expect(() => parseSitePath('site/../../x')).toThrow();
+  });
+});
+
+describe('parseBoolean', () => {
+  it('reads true/false in any case and falls back when empty', () => {
+    expect(parseBoolean('comment', 'True', false)).toBe(true);
+    expect(parseBoolean('comment', 'false', true)).toBe(false);
+    expect(parseBoolean('comment', '  ', true)).toBe(true);
+  });
+
+  it('rejects anything else so a typo is not silently ignored', () => {
+    expect(() => parseBoolean('fail-on-problems', 'no', true)).toThrow('"fail-on-problems" must be "true" or "false". Got "no".');
   });
 });
