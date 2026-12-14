@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { comparePage, findGrownFiles, judge, METRICS } from '../src/compare';
+import { comparePage, findGrownFiles, judge, METRICS, rangesOverlap } from '../src/compare';
+import { summarizeRuns } from '../src/stats';
 import { KB, MB, run } from './helpers';
 
 const def = (key: string) => METRICS.find((m) => m.key === key)!;
@@ -102,5 +103,42 @@ describe('comparePage', () => {
     expect(comparePage('/', after, before, { maxScoreDrop: 5, budgets: { lcp: 2500 } }).failures).toEqual([
       { kind: 'budget', key: 'lcp', actual: 3000, limit: 2500 },
     ]);
+  });
+});
+
+describe('rangesOverlap', () => {
+  it('is true when the ranges share a value, false when they are apart', () => {
+    expect(rangesOverlap({ min: 1200, max: 2000 }, { min: 1100, max: 1300 })).toBe(true);
+    expect(rangesOverlap({ min: 1, max: 2 }, { min: 2, max: 3 })).toBe(true);
+    expect(rangesOverlap({ min: 750, max: 760 }, { min: 23000, max: 23600 })).toBe(false);
+  });
+});
+
+describe('noise detection with run ranges', () => {
+  it('calls overlapping runs noise even when the medians differ a lot', () => {
+    const ranges = { before: { min: 1200, max: 2000 }, after: { min: 1100, max: 1300 } };
+    expect(judge(def('lcp'), 1400, 1120)).toBe('better'); // without ranges: looks like a real change
+    expect(judge(def('lcp'), 1400, 1120, ranges)).toBe('noise');
+  });
+
+  it('still flags changes whose runs are clearly apart', () => {
+    const ranges = { before: { min: 750, max: 760 }, after: { min: 23400, max: 23600 } };
+    expect(judge(def('lcp'), 753, 23500, ranges)).toBe('worse');
+  });
+
+  // Real LCP numbers from a portfolio site with scroll animations, compared with ITSELF (same code).
+  it('raises no false alarm on a real jumpy page compared with itself', () => {
+    const before = summarizeRuns([run({ lcp: 1400 }), run({ lcp: 2000 }), run({ lcp: 1200 })]);
+    const after = summarizeRuns([run({ lcp: 1100 }), run({ lcp: 1200 }), run({ lcp: 1300 })]);
+    const lcp = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} }).metrics.find((m) => m.key === 'lcp');
+    expect(lcp).toMatchObject({ before: 1400, after: 1200, verdict: 'noise' });
+  });
+
+  it('does not let overlap hide a failure: pass/fail uses the medians and limits only', () => {
+    const before = summarizeRuns([run({ score: 100 }), run({ score: 100 }), run({ score: 90 })]);
+    const after = summarizeRuns([run({ score: 92 }), run({ score: 92 }), run({ score: 100 })]);
+    const result = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} });
+    expect(result.failures).toEqual([{ kind: 'score-drop', drop: 8, limit: 5 }]);
+    expect(result.metrics[0]!.verdict).toBe('worse');
   });
 });

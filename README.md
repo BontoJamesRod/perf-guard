@@ -76,10 +76,11 @@ flowchart LR
 
 `actions/checkout` gives the action the PR's code. Perf Guard fetches the base branch commit into a second folder (a `git worktree`), runs the build command in both, and serves each folder with a small local static server that gzips text like real hosts do. It then runs Lighthouse (mobile, simulated slow 4G and a slower CPU) on every page, alternating before, after, before, after… so that if the shared CI machine slows down halfway, both sides are affected equally. It takes the median of each metric, compares, posts or updates a single PR comment, writes the same report to the job summary, and fails the check if the PR is too slow.
 
-In the **Change** column, ⚠️ means "worse by more than normal run-to-run noise" (for example LCP worse by more than 100 ms *and* more than 10%), ✅ means unchanged or better, and a plain number means a small change within the noise.
+In the **Change** column, ⚠️ means "worse beyond run-to-run noise", ✅ means unchanged or better, and a plain number means the change is within noise. A change counts as real only if it passes two tests: it is bigger than a fixed threshold (for example LCP worse by more than 100 ms *and* more than 10%), and the before runs and after runs don't overlap. If the before runs range from 1.2 to 2.0 s and the after runs from 1.1 to 1.3 s, the two builds can't be told apart. Pass/fail ignores this and uses only the medians and your limits, so it stays predictable.
 
 **Design decisions**
 
+- **Noise check that adapts to the page.** Fixed thresholds alone weren't enough: on my animation-heavy portfolio, LCP for *identical code* landed at either ~1.5 s or ~2.0 s, so a fixed rule would have put "⚠️ +447 ms" on a PR that changed nothing. Requiring the before and after runs to not overlap fixed that, and the 4.4 MB image is still caught.
 - **Pure logic, tested without Chrome.** Median, comparison, budgets, report text and comment lookup are plain functions in `src/` with Vitest tests. Chrome, git and the GitHub API are passed in or kept at the edges.
 - **One comment per PR.** The comment starts with a hidden `<!-- perf-guard -->` marker. On the next push Perf Guard finds that comment and edits it instead of adding a new one.
 - **Fork PRs.** GitHub gives PRs from forks a read-only token, so Perf Guard skips the comment there and writes the report only to the job summary (`$GITHUB_STEP_SUMMARY`), which always works.
@@ -96,10 +97,12 @@ This repo tests itself: [`demo/`](demo/) is a small static site, and [`.github/w
 
 The numbers above come from a local end-to-end run (`npm run e2e`). Numbers on GitHub's runners can differ slightly.
 
+**False-alarm check on a real site:** comparing my [portfolio](https://bontojamesrod.github.io/porti/) with itself (home page plus a case study, 3 runs each) passes with no ⚠️, even though the home page's LCP median moved by 447 ms between the two sides from noise alone.
+
 ## Honest limits
 
 - **Lab data, not real users.** Lighthouse tests one simulated phone on one simulated network. Real-user data (Chrome UX Report, RUM) can differ. Use Perf Guard to catch *changes*, not to measure real-world speed.
-- **Scores vary a little from run to run**, which is why it runs 3 times and takes the median, and why small changes are labelled as noise. A regression of 1–2 points can slip through. Raise `runs` for more stability, at the cost of time.
+- **Scores vary from run to run**, which is why it runs 3 times, takes the median, and labels overlapping results as noise. The trade-off: on a jumpy page, a real but moderate slowdown can also be labelled noise, and a regression of 1–2 points can slip through. The score limit and budgets still apply. Raise `runs` for more certainty, at the cost of time.
 - **No INP.** Interaction to Next Paint needs real user input. TBT is the usual lab stand-in.
 - **Static sites only.** It serves a folder. Sites that need a running server (SSR, APIs, logins) aren't supported.
 - **Budgets are absolute.** If `main` is already over a budget, every PR fails until someone fixes it. That's on purpose.

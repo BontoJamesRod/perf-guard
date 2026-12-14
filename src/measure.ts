@@ -1,12 +1,12 @@
 import { startStaticServer } from './server';
 import { summarizeRuns } from './stats';
-import type { RunMetrics } from './types';
+import type { PageSummary, RunMetrics } from './types';
 import { formatBytes, formatMs } from './units';
 
 export interface PageResult {
   page: string;
-  before: RunMetrics;
-  after: RunMetrics;
+  before: PageSummary;
+  after: PageSummary;
 }
 
 export interface MeasureOptions {

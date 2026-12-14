@@ -45,4 +45,10 @@ describe('summarizeRuns', () => {
     ]);
     expect(summary.resources).toEqual([{ path: '/median', bytes: 1 }]);
   });
+
+  it('keeps the lowest and highest value of each metric, to measure noise', () => {
+    const summary = summarizeRuns([run({ lcp: 1400 }), run({ lcp: 2000 }), run({ lcp: 1200 })]);
+    expect(summary.range.lcp).toEqual({ min: 1200, max: 2000 });
+    expect(summary.range.score).toEqual({ min: 100, max: 100 });
+  });
 });

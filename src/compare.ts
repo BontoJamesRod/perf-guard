@@ -1,5 +1,5 @@
 import { checkBudgets, type BudgetFailure, type Budgets } from './budgets';
-import type { MetricKey, Resource, RunMetrics } from './types';
+import type { MetricKey, PageSummary, Resource, RunMetrics } from './types';
 import { formatBytes, formatCls, formatMs, formatScore, formatSigned } from './units';
 
 /**
@@ -70,14 +70,35 @@ export interface CompareOptions {
   budgets: Budgets;
 }
 
-/** Decide whether a change is real or just noise, and whether it is good or bad. */
-export function judge(def: MetricDefinition, before: number, after: number): Verdict {
+export interface Range {
+  min: number;
+  max: number;
+}
+
+/** True if two ranges share at least one value, e.g. 1.2–2.0 s and 1.1–1.3 s. */
+export function rangesOverlap(a: Range, b: Range): boolean {
+  return a.min <= b.max && b.min <= a.max;
+}
+
+/**
+ * Decide whether a change is real or just noise, and whether it is good or bad.
+ * A change is real only if it is bigger than the metric's fixed noise threshold AND, when the
+ * run ranges are known, the before and after runs don't overlap. On a jumpy page (say LCP
+ * 1.2–2.0 s on identical code), overlapping runs mean we can't tell the two builds apart.
+ */
+export function judge(
+  def: MetricDefinition,
+  before: number,
+  after: number,
+  ranges?: { before: Range; after: Range },
+): Verdict {
   const delta = after - before;
   if (def.format(before) === def.format(after) || !/[1-9]/.test(formatSigned(delta, def.format))) {
     return 'same';
   }
   const threshold = Math.max(def.noise.abs, def.noise.rel * Math.abs(before));
   if (Math.abs(delta) <= threshold) return 'noise';
+  if (ranges && rangesOverlap(ranges.before, ranges.after)) return 'noise';
   const improved = def.higherIsBetter ? delta > 0 : delta < 0;
   return improved ? 'better' : 'worse';
 }
@@ -107,11 +128,15 @@ export function findGrownFiles(
   return changes.sort((a, b) => b.delta - a.delta).slice(0, limit);
 }
 
-/** Compare the before and after summaries of one page. */
+/**
+ * Compare the before and after summaries of one page.
+ * Pass/fail uses only the medians and the configured limits, so it stays predictable.
+ * The run ranges (when given) only decide which changes get ⚠️ or ✅.
+ */
 export function comparePage(
   page: string,
-  before: RunMetrics,
-  after: RunMetrics,
+  before: RunMetrics | PageSummary,
+  after: RunMetrics | PageSummary,
   options: CompareOptions,
 ): PageComparison {
   const failures: Failure[] = [];
@@ -122,7 +147,11 @@ export function comparePage(
   failures.push(...checkBudgets(after, options.budgets));
 
   const metrics = METRICS.map((def): MetricChange => {
-    let verdict = judge(def, before[def.key], after[def.key]);
+    const ranges =
+      'range' in before && 'range' in after
+        ? { before: before.range[def.key], after: after.range[def.key] }
+        : undefined;
+    let verdict = judge(def, before[def.key], after[def.key], ranges);
     // A score drop that fails the check is always shown as a warning, even with a tiny limit.
     if (def.key === 'score' && failures.some((f) => f.kind === 'score-drop')) verdict = 'worse';
     return {

@@ -87,7 +87,7 @@ export function formatReport(pages: readonly PageComparison[], ctx: ReportContex
   lines.push(
     `<sub>Before: ${ctx.beforeLabel} · After: ${ctx.afterLabel} · ` +
       `Lighthouse ${ctx.lighthouseVersion} lab test with simulated mobile throttling · ` +
-      `⚠️ = worse by more than normal run-to-run noise</sub>`,
+      `⚠️ = worse beyond run-to-run noise; plain numbers are within noise</sub>`,
   );
   return lines.join('\n') + '\n';
 }

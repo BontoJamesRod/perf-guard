@@ -55,7 +55,7 @@ describe('formatReport', () => {
         '',
         '- ❌ Performance score dropped 18 points (limit: 5).',
         '',
-        '<sub>Before: `main` (1a2b3c4) · After: this PR (5d6e7f8) · Lighthouse 13.8.0 lab test with simulated mobile throttling · ⚠️ = worse by more than normal run-to-run noise</sub>',
+        '<sub>Before: `main` (1a2b3c4) · After: this PR (5d6e7f8) · Lighthouse 13.8.0 lab test with simulated mobile throttling · ⚠️ = worse beyond run-to-run noise; plain numbers are within noise</sub>',
         '',
       ].join('\n'),
     );

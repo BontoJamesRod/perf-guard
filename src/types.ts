@@ -27,3 +27,9 @@ export interface RunMetrics {
 
 /** The metrics we show in the table (everything in RunMetrics except the file list). */
 export type MetricKey = 'score' | 'lcp' | 'cls' | 'tbt' | 'bytes';
+
+/** Several runs of one page squashed into one result: the median of each metric, plus the range seen. */
+export interface PageSummary extends RunMetrics {
+  /** Lowest and highest value of each metric across the runs. Shows how noisy the page is. */
+  range: Record<MetricKey, { min: number; max: number }>;
+}
