@@ -4,7 +4,7 @@
 
 ![Perf Guard comment on a pull request that adds a 4.4 MB image: score 100 → 75, LCP 753 ms → 23.5 s, check failed](docs/comment-slow-pr.png)
 
-<sub>The report for the demo "slow" PR, which adds an unoptimized 4.4 MB hero image (rendered from a local end-to-end run). A text-only PR gets [an all-green report](docs/comment-text-pr.png) and passes.</sub>
+<sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [an all-green comment](docs/comment-text-pr.png) and passed.</sub>
 
 ## Use it in 8 lines
 
@@ -92,10 +92,10 @@ This repo tests itself: [`demo/`](demo/) is a small static site, and [`.github/w
 
 | Demo PR | What it changes | Result (Lighthouse 13.8.0, median of 3) |
 |---|---|---|
-| [Slow PR](https://github.com/BontoJamesRod/perf-guard/pull/1) | Adds a 4.4 MB PNG hero image | Score 100 → 75, LCP 753 ms → 23.5 s, page weight 3 KB → 4.4 MB. **Check fails** (score drop + 2 budgets). |
+| [Slow PR](https://github.com/BontoJamesRod/perf-guard/pull/1) | Adds a 4.4 MB PNG hero image | Score 100 → 75, LCP 752 ms → 23.5 s, page weight 3 KB → 4.4 MB. **Check fails** (score drop + 2 budgets). |
 | [Text-only PR](https://github.com/BontoJamesRod/perf-guard/pull/2) | Rewords one sentence | Every metric unchanged. **Check passes.** |
 
-The numbers above come from a local end-to-end run (`npm run e2e`). Numbers on GitHub's runners can differ slightly.
+These are the numbers from GitHub's own runners. A local end-to-end run (`npm run e2e`) gives nearly identical results (LCP 753 ms vs 752 ms).
 
 **False-alarm check on a real site:** comparing my [portfolio](https://bontojamesrod.github.io/porti/) with itself (home page plus a case study, 3 runs each) passes with no ⚠️, even though the home page's LCP median moved by 447 ms between the two sides from noise alone.
 
