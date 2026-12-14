@@ -13,6 +13,8 @@ export interface ReportContext {
   /** Describes the "after" build, e.g. "this PR (5d6e7f8)". */
   afterLabel: string;
   lighthouseVersion: string;
+  /** True when "fail-on-problems" is false: problems are reported but don't fail the check. */
+  reportOnly?: boolean;
 }
 
 /** The "Change" cell: ✅ for no/positive change, ⚠️ for a real regression, plain text for noise. */
@@ -80,7 +82,11 @@ export function formatReport(pages: readonly PageComparison[], ctx: ReportContex
   const failed = pages.some((page) => page.failures.length > 0);
   const lines = [
     MARKER,
-    failed ? '### ❌ Perf Guard: performance got worse' : '### ✅ Perf Guard: no performance regressions',
+    failed
+      ? ctx.reportOnly
+        ? '### ⚠️ Perf Guard: performance got worse (report-only mode, the check still passes)'
+        : '### ❌ Perf Guard: performance got worse'
+      : '### ✅ Perf Guard: no performance regressions',
     '',
   ];
   for (const page of pages) lines.push(...formatPage(page, ctx));

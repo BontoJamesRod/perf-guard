@@ -8,6 +8,10 @@ export interface Options {
   runs: number;
   maxScoreDrop: number;
   budgets: Budgets;
+  /** Post (or update) the PR comment. When false, the report only goes to the job summary. */
+  comment: boolean;
+  /** Fail the check when there are problems. When false, problems are reported as warnings only. */
+  failOnProblems: boolean;
 }
 
 /** "/, /about.html" or one per line → ["/", "/about.html"]. Defaults to ["/"]. */
@@ -40,6 +44,15 @@ function parseNumber(name: string, text: string, fallback: number, { integer = f
   return value;
 }
 
+/** "true"/"false" (any case, surrounding spaces ignored). Empty means the default. */
+export function parseBoolean(name: string, text: string, fallback: boolean): boolean {
+  const value = text.trim().toLowerCase();
+  if (value === '') return fallback;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error(`"${name}" must be "true" or "false". Got "${text}".`);
+}
+
 /**
  * Read and check all inputs. `getInput` is passed in (instead of calling @actions/core directly)
  * so this function can be tested with a plain object.
@@ -52,5 +65,7 @@ export function parseOptions(getInput: (name: string) => string): Options {
     runs: parseNumber('runs', getInput('runs'), 3, { integer: true, min: 1 }),
     maxScoreDrop: parseNumber('max-score-drop', getInput('max-score-drop'), 5),
     budgets: parseBudgets(getInput('budgets')),
+    comment: parseBoolean('comment', getInput('comment'), true),
+    failOnProblems: parseBoolean('fail-on-problems', getInput('fail-on-problems'), true),
   };
 }
