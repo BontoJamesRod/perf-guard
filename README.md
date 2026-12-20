@@ -1,10 +1,39 @@
 # Perf Guard
 
-**A GitHub Action that runs Lighthouse on your site before and after every pull request, comments the Core Web Vitals difference on the PR, and fails the check when a change makes the page slower.**
+**In short: it catches changes that would make your website slow, before they go live.**
+
+A GitHub Action that runs Lighthouse on your site before and after every pull request, comments the Core Web Vitals difference on the PR, and fails the check when a change makes the page slower.
 
 ![Perf Guard comment on a pull request that adds a 4.4 MB image: score 100 → 75, LCP 753 ms → 23.5 s, check failed](docs/comment-slow-pr.png)
 
 <sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [an all-green comment](docs/comment-text-pr.png) and passed.</sub>
+
+## What is this, in plain English?
+
+When people build a website together, every change goes through a **pull request**: a proposal that someone reviews before it goes live. It's easy to make a site slower by accident. For example, someone adds a photo straight from their phone camera that's 20 times bigger than it needs to be. Nobody notices on fast office Wi-Fi, but visitors on a phone with a weak signal wait and wait.
+
+**Perf Guard is a robot reviewer for speed.** Every time someone proposes a change, it:
+
+1. **Opens the website twice**, once as it is now and once with the change, on a simulated budget phone with a slow mobile connection.
+2. **Times each one 3 times** and keeps the middle result, because timings wobble a little every run, like a stopwatch.
+3. **Posts one comment** on the proposal saying what got slower or faster, in plain words first and then the numbers.
+4. **Blocks the change** with a red ❌ if it makes the site clearly slower, so it can't go live by accident.
+
+Think of it as a smoke detector for website speed: quiet when nothing is wrong, loud when something is.
+
+**In the demo:** adding one oversized 4.4 MB photo made the main content take **23.5 seconds** to appear on a phone instead of **0.75 seconds**. Perf Guard caught it and blocked the change. A change that only reworded a sentence passed with all green checks.
+
+### What the numbers in the comment mean
+
+| In the comment | In everyday words | Good is |
+|---|---|---|
+| Performance score | Lighthouse's overall speed grade, from 0 to 100 | 90 or more |
+| LCP (Largest Contentful Paint) | How long until the main thing on the page (the big picture or headline) shows up | under 2.5 s |
+| CLS (Cumulative Layout Shift) | How much things jump around while the page loads, like a button moving just as you tap it | under 0.1 |
+| TBT (Total Blocking Time) | How long the page is "frozen" and ignores your taps while it starts up | under 200 ms |
+| Page weight | How much the visitor has to download, which also uses up their mobile data | as small as possible |
+
+In the **Change** column, ⚠️ means "clearly worse", ✅ means "same or better", and a plain number means "a tiny wobble, not a real change".
 
 ## Use it in 8 lines
 
