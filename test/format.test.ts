@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { comparePage } from '../src/compare';
-import { formatChange, formatFailure, formatReport, type ReportContext } from '../src/format';
+import { formatChange, formatFailure, formatReport, plainSummary, type ReportContext } from '../src/format';
 import { KB, MB, run } from './helpers';
 
 const ctx: ReportContext = {
@@ -42,6 +42,8 @@ describe('formatReport', () => {
         '### ❌ Perf Guard: performance got worse',
         '',
         '**`/`** · mobile · median of 3 runs',
+        '',
+        '**In plain words:** On a typical phone, the main content shows up 1.8 s later (1.1 s → 2.9 s) and visitors download 4.2 MB more, mostly because of `/img/hero.png`.',
         '',
         '| Metric | Before | After | Change |',
         '|---|---:|---:|---|',
@@ -106,6 +108,41 @@ describe('formatFailure', () => {
     expect(formatFailure({ kind: 'budget', key: 'cls', actual: 0.153, limit: 0.1 })).toBe('CLS is 0.15, over the budget of 0.1.');
     expect(formatFailure({ kind: 'budget', key: 'total-kb', actual: 4710.4, limit: 1500 })).toBe(
       'Page weight is 4710 KB, over the budget of 1500 KB.',
+    );
+  });
+});
+
+describe('plainSummary', () => {
+  const options = { maxScoreDrop: 5, budgets: {} };
+
+  it('explains a slowdown in everyday words, naming the file that caused it', () => {
+    expect(plainSummary(comparePage('/', before, after, options))).toBe(
+      'On a typical phone, the main content shows up 1.8 s later (1.1 s → 2.9 s) and visitors download 4.2 MB more, mostly because of `/img/hero.png`.',
+    );
+  });
+
+  it('says so plainly when nothing meaningful changed', () => {
+    expect(plainSummary(comparePage('/', before, before, options))).toBe(
+      "This change doesn't make the page noticeably slower for visitors.",
+    );
+  });
+
+  it('celebrates improvements', () => {
+    expect(plainSummary(comparePage('/', after, before, options))).toBe(
+      'Good news: on a typical phone, the main content shows up 1.8 s sooner (2.9 s → 1.1 s) and visitors download 4.2 MB less.',
+    );
+  });
+
+  it('describes layout shifts and frozen taps without jargon', () => {
+    const shaky = run({ ...before, cls: 0.25, tbt: 600 });
+    expect(plainSummary(comparePage('/', before, shaky, options))).toBe(
+      'On a typical phone, things on the page jump around more while it loads and the page is frozen to taps for 580 ms longer.',
+    );
+  });
+
+  it('mentions the score only when nothing else changed', () => {
+    expect(plainSummary(comparePage('/', run({ score: 100 }), run({ score: 90 }), options))).toBe(
+      "On a typical phone, Lighthouse's overall speed score drops 10 points.",
     );
   });
 });
