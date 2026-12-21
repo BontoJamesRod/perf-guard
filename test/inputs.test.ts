@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBoolean, parseOptions, parsePages, parseSitePath } from '../src/inputs';
+import { parseBoolean, parseDevice, parseOptions, parsePages, parseSitePath } from '../src/inputs';
 
 /** Simulates @actions/core getInput: unset inputs are empty strings. */
 const inputs = (values: Record<string, string>) => (name: string) => values[name] ?? '';
@@ -13,6 +13,7 @@ describe('parseOptions', () => {
       runs: 3,
       maxScoreDrop: 5,
       budgets: {},
+      device: 'mobile',
       comment: true,
       failOnProblems: true,
     });
@@ -27,6 +28,7 @@ describe('parseOptions', () => {
         runs: '5',
         'max-score-drop': '2.5',
         budgets: 'lcp: 2500',
+        device: 'Desktop',
         comment: 'false',
         'fail-on-problems': ' FALSE ',
       }),
@@ -38,6 +40,7 @@ describe('parseOptions', () => {
       runs: 5,
       maxScoreDrop: 2.5,
       budgets: { lcp: 2500 },
+      device: 'desktop',
       comment: false,
       failOnProblems: false,
     });
@@ -82,5 +85,16 @@ describe('parseBoolean', () => {
 
   it('rejects anything else so a typo is not silently ignored', () => {
     expect(() => parseBoolean('fail-on-problems', 'no', true)).toThrow('"fail-on-problems" must be "true" or "false". Got "no".');
+  });
+});
+
+describe('parseDevice', () => {
+  it('defaults to mobile and accepts desktop', () => {
+    expect(parseDevice('')).toBe('mobile');
+    expect(parseDevice(' desktop ')).toBe('desktop');
+  });
+
+  it('rejects unknown devices', () => {
+    expect(() => parseDevice('tablet')).toThrow('"device" must be "mobile" or "desktop". Got "tablet".');
   });
 });

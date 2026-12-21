@@ -17,6 +17,20 @@ export interface MeasureOptions {
   /** Runs Lighthouse on one URL. Passed in so tests can use a fake instead of Chrome. */
   runLighthouse: (url: string) => Promise<RunMetrics>;
   log?: (message: string) => void;
+  /** Extra tries for a run that throws (Chrome sometimes crashes on busy CI machines). Default 1. */
+  retries?: number;
+}
+
+/** Run `fn`, trying again up to `retries` more times if it throws. */
+export async function withRetries<T>(fn: () => Promise<T>, retries: number, onRetry: (error: unknown, attempt: number) => void): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt > retries) throw error;
+      onRetry(error, attempt);
+    }
+  }
 }
 
 /**
@@ -36,7 +50,10 @@ export async function measurePages(options: MeasureOptions): Promise<PageResult[
       const runs: Record<'before' | 'after', RunMetrics[]> = { before: [], after: [] };
       for (let i = 1; i <= options.runs; i++) {
         for (const side of ['before', 'after'] as const) {
-          const metrics = await options.runLighthouse(servers[side].url + page);
+          const url = servers[side].url + page;
+          const metrics = await withRetries(() => options.runLighthouse(url), options.retries ?? 1, (error) =>
+            log(`${page} ${side} run ${i}/${options.runs} failed (${error instanceof Error ? error.message : String(error)}), trying again.`),
+          );
           runs[side].push(metrics);
           log(
             `${page} ${side.padEnd(6)} run ${i}/${options.runs}: score ${metrics.score}, ` +

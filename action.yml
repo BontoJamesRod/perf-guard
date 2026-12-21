@@ -26,6 +26,10 @@ inputs:
     description: 'Fail if the Lighthouse performance score drops by more than this many points.'
     required: false
     default: '5'
+  device:
+    description: 'Device to test as: "mobile" (budget phone on slow 4G, Lighthouse default) or "desktop" (Lighthouse desktop preset).'
+    required: false
+    default: 'mobile'
   budgets:
     description: 'Optional limits for the pull request build, one per line: "lcp: 2500" (ms), "tbt: 300" (ms), "cls: 0.1", "total-kb: 1500".'
     required: false

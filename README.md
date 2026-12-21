@@ -82,7 +82,8 @@ jobs:
 | `path` | `.` | Folder with the built static site, relative to the repo root. |
 | `build-command` | *(none)* | Shell command that builds the site. It runs twice: once for the base branch, once for the PR. |
 | `pages` | `/` | Pages to test, one per line or comma-separated. Each page gets its own table. |
-| `runs` | `3` | Lighthouse runs per page and per build. The report shows the median. |
+| `runs` | `3` | Lighthouse runs per page and per build. The report shows the median. A run that crashes is retried once. |
+| `device` | `mobile` | `mobile` tests a budget phone on slow 4G (Lighthouse's default). `desktop` uses Lighthouse's desktop preset (fast connection, full-speed CPU, desktop screen). To test both, use a [matrix](https://docs.github.com/en/actions/using-jobs/using-a-matrix-for-your-jobs) with `device: ${{ matrix.device }}`: each device keeps its own PR comment. |
 | `max-score-drop` | `5` | Fail if the performance score drops by more than this many points. |
 | `budgets` | *(none)* | Hard limits for the PR build, one per line: `lcp` (ms), `tbt` (ms), `cls`, `total-kb` (KB). |
 | `comment` | `true` | Post the report as a PR comment. `false` writes it only to the job summary. |
@@ -127,7 +128,7 @@ flowchart LR
   verdict -- no --> pass["✅ Pass"]
 ```
 
-`actions/checkout` gives the action the PR's code. Perf Guard fetches the base branch commit into a second folder (a `git worktree`), runs the build command in both, and serves each folder with a small local static server that gzips text like real hosts do. It then runs Lighthouse (mobile, simulated slow 4G and a slower CPU) on every page, alternating before, after, before, after… so that if the shared CI machine slows down halfway, both sides are affected equally. It takes the median of each metric, compares, posts or updates a single PR comment, writes the same report to the job summary, and fails the check if the PR is too slow.
+`actions/checkout` gives the action the PR's code. Perf Guard fetches the base branch commit into a second folder (a `git worktree`), runs the build command in both, and serves each folder with a small local static server that gzips text like real hosts do. It then runs Lighthouse (by default mobile, simulated slow 4G and a slower CPU; or the desktop preset) on every page, alternating before, after, before, after… so that if the shared CI machine slows down halfway, both sides are affected equally. It takes the median of each metric, compares, posts or updates a single PR comment, writes the same report to the job summary, and fails the check if the PR is too slow.
 
 In the **Change** column, ⚠️ means "worse beyond run-to-run noise", ✅ means unchanged or better, and a plain number means the change is within noise. A change counts as real only if it passes two tests: it is bigger than a fixed threshold (for example LCP worse by more than 100 ms *and* more than 10%), and the before runs and after runs don't overlap. If the before runs range from 1.2 to 2.0 s and the after runs from 1.1 to 1.3 s, the two builds can't be told apart. Pass/fail ignores this and uses only the medians and your limits, so it stays predictable.
 
@@ -135,7 +136,7 @@ In the **Change** column, ⚠️ means "worse beyond run-to-run noise", ✅ mean
 
 - **Noise check that adapts to the page.** Fixed thresholds alone weren't enough: on my animation-heavy portfolio, LCP for *identical code* landed at either ~1.5 s or ~2.0 s, so a fixed rule would have put "⚠️ +447 ms" on a PR that changed nothing. Requiring the before and after runs to not overlap fixed that, and the 4.4 MB image is still caught.
 - **Pure logic, tested without Chrome.** Median, comparison, budgets, report text and comment lookup are plain functions in `src/` with Vitest tests. Chrome, git and the GitHub API are passed in or kept at the edges.
-- **One comment per PR.** The comment starts with a hidden `<!-- perf-guard -->` marker. On the next push Perf Guard finds that comment and edits it instead of adding a new one.
+- **One comment per PR.** The comment starts with a hidden `<!-- perf-guard -->` marker. On the next push Perf Guard finds that comment and edits it instead of adding a new one. With `device: desktop` the marker is `<!-- perf-guard:desktop -->`, so mobile and desktop runs keep separate comments.
 - **Fork PRs.** GitHub gives PRs from forks a read-only token, so Perf Guard skips the comment there and writes the report only to the job summary (`$GITHUB_STEP_SUMMARY`), which always works.
 - **Lighthouse is installed at runtime, not bundled.** Lighthouse loads its audits and translations from disk, so it breaks inside an `ncc` bundle, and shipping its `node_modules` would add ~98 MB to the repo. The action installs one pinned version (13.8.0) into the runner's temp folder, which takes about 5 seconds. A unit test keeps that version in sync with `package.json`.
 
@@ -154,7 +155,7 @@ These are the numbers from GitHub's own runners. A local end-to-end run (`npm ru
 
 ## Honest limits
 
-- **Lab data, not real users.** Lighthouse tests one simulated phone on one simulated network. Real-user data (Chrome UX Report, RUM) can differ. Use Perf Guard to catch *changes*, not to measure real-world speed.
+- **Lab data, not real users.** Lighthouse tests one simulated device (a phone by default) on one simulated network. Real-user data (Chrome UX Report, RUM) can differ. Use Perf Guard to catch *changes*, not to measure real-world speed.
 - **Scores vary from run to run**, which is why it runs 3 times, takes the median, and labels overlapping results as noise. The trade-off: on a jumpy page, a real but moderate slowdown can also be labelled noise, and a regression of 1–2 points can slip through. The score limit and budgets still apply. Raise `runs` for more certainty, at the cost of time.
 - **No INP.** Interaction to Next Paint needs real user input. TBT is the usual lab stand-in.
 - **Static sites only.** It serves a folder. Sites that need a running server (SSR, APIs, logins) aren't supported.
@@ -166,7 +167,7 @@ These are the numbers from GitHub's own runners. A local end-to-end run (`npm ru
 ```bash
 npm ci
 npm run check          # lint + typecheck + unit tests
-npm run compare-local -- path/to/before path/to/after   # real Lighthouse on two local folders
+npm run compare-local -- path/to/before path/to/after   # real Lighthouse on two local folders (add --device desktop)
 npm run e2e            # builds dist/ and runs it end to end with a fake GitHub API and real Chrome (set CHROME_PATH if Chrome isn't found)
 npm run build          # bundle src/ into dist/ (commit dist/: GitHub runs it directly)
 ```

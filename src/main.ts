@@ -7,6 +7,7 @@ import { comparePage } from './compare';
 import { runShell } from './exec';
 import { formatReport } from './format';
 import { checkoutBase, removeBase } from './git';
+import { markerFor } from './comment';
 import { isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from './github';
 import { parseOptions } from './inputs';
 import { installLighthouse, LIGHTHOUSE_VERSION, runLighthouse } from './lighthouse';
@@ -68,13 +69,13 @@ async function main(): Promise<void> {
     requireFolder(afterDir, 'pull request');
 
     // 4. Run Lighthouse on both.
-    const measured = await core.group(`Run Lighthouse ${options.runs}× per page on each build`, () =>
+    const measured = await core.group(`Run Lighthouse (${options.device}) ${options.runs}× per page on each build`, () =>
       measurePages({
         beforeDir,
         afterDir,
         pages: options.pages,
         runs: options.runs,
-        runLighthouse: (url) => runLighthouse(modules, url),
+        runLighthouse: (url) => runLighthouse(modules, url, options.device),
         log: (message) => core.info(message),
       }),
     );
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
       afterLabel: `this PR (${shortSha(pr.head.sha)})`,
       lighthouseVersion: LIGHTHOUSE_VERSION,
       reportOnly: !options.failOnProblems,
+      device: options.device,
     });
     await core.summary.addRaw(report).write();
     core.info(report);
@@ -105,7 +107,7 @@ async function main(): Promise<void> {
       core.notice('This PR comes from a fork, so GitHub gives it a read-only token and Perf Guard cannot comment. The report is in the job summary.');
     } else {
       try {
-        const action = await upsertComment(commentsApi(core.getInput('github-token'), pr), report);
+        const action = await upsertComment(commentsApi(core.getInput('github-token'), pr), report, markerFor(options.device));
         core.info(`PR comment ${action}.`);
       } catch (error) {
         core.warning(

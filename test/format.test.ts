@@ -112,6 +112,18 @@ describe('formatFailure', () => {
   });
 });
 
+describe('desktop reports', () => {
+  it('names the device in the header, the footer and the plain-words line', () => {
+    const page = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} });
+    const report = formatReport([page], { ...ctx, device: 'desktop' });
+    expect(report).toContain('**`/`** · desktop · median of 3 runs');
+    expect(report).toContain('simulated desktop throttling');
+    expect(report).toContain('**In plain words:** On a typical computer, ');
+    expect(report).not.toContain('phone');
+    expect(report.startsWith('<!-- perf-guard:desktop -->\n')).toBe(true);
+  });
+});
+
 describe('plainSummary', () => {
   const options = { maxScoreDrop: 5, budgets: {} };
 

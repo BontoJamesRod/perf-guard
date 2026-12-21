@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findPerfGuardComment, MARKER } from '../src/comment';
+import { findPerfGuardComment, MARKER, markerFor } from '../src/comment';
 
 describe('findPerfGuardComment', () => {
   it('finds the comment that starts with the hidden marker', () => {
@@ -22,5 +22,21 @@ describe('findPerfGuardComment', () => {
 
   it('picks the oldest one if there are several, so it keeps editing the same comment', () => {
     expect(findPerfGuardComment([{ id: 7, body: MARKER }, { id: 9, body: MARKER }])?.id).toBe(7);
+  });
+});
+
+describe('markerFor', () => {
+  it('keeps the original marker for mobile and gives desktop its own, so both comments can live side by side', () => {
+    expect(markerFor('mobile')).toBe(MARKER);
+    expect(markerFor()).toBe(MARKER);
+    const desktop = markerFor('desktop');
+    expect(desktop).toBe('<!-- perf-guard:desktop -->');
+    const comments = [
+      { id: 1, body: `${MARKER}\nmobile report` },
+      { id: 2, body: `${desktop}\ndesktop report` },
+    ];
+    expect(findPerfGuardComment(comments)?.id).toBe(1);
+    expect(findPerfGuardComment(comments, desktop)?.id).toBe(2);
+    expect(findPerfGuardComment([comments[1]!])).toBeUndefined();
   });
 });
