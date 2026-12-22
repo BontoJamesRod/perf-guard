@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 const MIME_TYPES: Record<string, string> = {
@@ -77,7 +78,8 @@ async function handle(root: string, req: http.IncomingMessage, res: http.ServerR
     res.writeHead(405).end();
     return;
   }
-  const { pathname, search } = new URL(req.url ?? '/', 'http://localhost');
+  // Join the strings: new URL('//img/a.png', base) would read "img" as a host name.
+  const { pathname, search } = new URL(`http://localhost${req.url ?? '/'}`);
   let lookup = await resolvePath(root, pathname);
 
   if (lookup.kind === 'redirect') {
@@ -87,7 +89,7 @@ async function handle(root: string, req: http.IncomingMessage, res: http.ServerR
   let status = 200;
   if (lookup.kind === 'missing') {
     status = 404;
-    lookup = (await resolvePath(root, '/404.html'));
+    lookup = await resolvePath(root, '/404.html');
     if (lookup.kind !== 'file') {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
       return;
@@ -106,7 +108,8 @@ async function handle(root: string, req: http.IncomingMessage, res: http.ServerR
     return;
   }
   const stream = createReadStream(lookup.file);
-  (gzip ? stream.pipe(createGzip()) : stream).pipe(res);
+  // pipeline() also closes the file when the browser hangs up early, and reports read errors.
+  await (gzip ? pipeline(stream, createGzip(), res) : pipeline(stream, res));
 }
 
 /** Serve a folder on a random free port on 127.0.0.1. */
@@ -114,8 +117,8 @@ export async function startStaticServer(root: string): Promise<StaticServer> {
   const rootDir = path.resolve(root);
   const server = http.createServer((req, res) => {
     handle(rootDir, req, res).catch((error: unknown) => {
-      if (!res.headersSent) res.writeHead(500);
-      res.end(String(error));
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500).end(String(error));
     });
   });
   await new Promise<void>((resolve, reject) => {

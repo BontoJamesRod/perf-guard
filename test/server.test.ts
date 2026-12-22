@@ -81,6 +81,17 @@ describe('startStaticServer', () => {
     expect(await res.text()).toBe('<h1>Lost</h1>');
   });
 
+  it('treats a double slash as part of the path, not as a host name', async () => {
+    const http = await import('node:http');
+    const status = (urlPath: string) =>
+      new Promise((resolve) => {
+        http.get({ host: '127.0.0.1', port: new URL(server.url).port, path: urlPath }, (res) => resolve(res.resume().statusCode));
+      });
+    expect(await status('//pixel.png')).toBe(200);
+    expect(await status('//nope.png')).toBe(404);
+    expect(await status('//')).toBe(200);
+  });
+
   it('never serves files outside the folder', async () => {
     const res = await get('/..%2F..%2Fetc%2Fpasswd');
     expect(res.status).toBe(404);
