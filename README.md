@@ -99,7 +99,7 @@ The check **fails** if the score drops by more than `max-score-drop` on any page
 | `passed` | `"true"` if every page stayed within the score limit and budgets, else `"false"`. Set in report-only mode too. |
 | `problems` | One line per problem, like `/: LCP is 3.1 s, over the budget of 2.5 s.` Empty when passed. |
 | `report` | The Markdown report (same as the comment and job summary). |
-| `results` | JSON with each page's before/after medians, change and verdict (`same`, `noise`, `better`, `worse`) per metric. |
+| `results` | JSON with each page's before/after medians, change and verdict (`same`, `noise`, `better`, `worse`, or `new`) per metric. For a page the PR adds, `before` is `null` and the verdict is `new`. |
 
 For example, report-only on every PR, but block PRs labelled `release`:
 
@@ -193,7 +193,7 @@ npm run build          # bundle src/ into dist/ (commit dist/: GitHub runs it di
 `dist/` must be committed and up to date (CI checks this). To ship a version:
 
 1. Publish a GitHub release with a tag like `v1.2.0` on `main`.
-2. [`.github/workflows/release.yml`](.github/workflows/release.yml) checks that `dist/` matches the source at that tag, then moves the major tag (`v1`) to it, so everyone on `@v1` gets the update.
+2. [`.github/workflows/release.yml`](.github/workflows/release.yml) runs the tests and checks that `dist/` matches the source at that tag, then moves the major tag (`v1`) to it, so everyone on `@v1` gets the update. It never moves `v1` back to an older version, and it skips releases marked "pre-release".
 
 Breaking input changes go in a new major (`v2`).
 
