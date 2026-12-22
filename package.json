@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm test",
     "compare-local": "tsx scripts/compare-local.ts",
-    "e2e": "npm run build && node scripts/e2e-local.mjs slow --twice && node scripts/e2e-local.mjs text --build"
+    "e2e": "npm run build && node scripts/e2e-local.mjs slow --twice && node scripts/e2e-local.mjs text --build && node scripts/e2e-local.mjs slow --report-only && node scripts/e2e-local.mjs text --desktop"
   },
   "dependencies": {
     "@actions/core": "^3.0.1",

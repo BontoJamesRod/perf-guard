@@ -1,5 +1,6 @@
-import { MARKER } from './comment';
+import { markerFor } from './comment';
 import { METRICS, type Failure, type FileChange, type MetricChange, type PageComparison } from './compare';
+import type { Device } from './types';
 import { formatBytes, formatCls, formatMs, formatSigned } from './units';
 
 /** Extra facts shown in the report that don't come from the comparison itself. */
@@ -13,7 +14,13 @@ export interface ReportContext {
   /** Describes the "after" build, e.g. "this PR (5d6e7f8)". */
   afterLabel: string;
   lighthouseVersion: string;
+  /** True when "fail-on-problems" is false: problems are reported but don't fail the check. */
+  reportOnly?: boolean;
+  /** Which device Lighthouse emulated. Default "mobile". */
+  device?: Device;
 }
+
+const DEVICE_WORDS: Record<Device, string> = { mobile: 'phone', desktop: 'computer' };
 
 /** The "Change" cell: "new" for a new page, ✅ for no/positive change, ⚠️ for a real regression, plain text for noise. */
 export function formatChange(change: MetricChange): string {
@@ -71,7 +78,8 @@ function joinWithAnd(parts: string[]): string {
  * "On a typical phone, the main content shows up 22.7 s later (752 ms → 23.5 s) and visitors download 4.4 MB more,
  * mostly because of `/img/hero.png`."
  */
-export function plainSummary(page: PageComparison): string {
+export function plainSummary(page: PageComparison, device: Device = 'mobile'): string {
+  const typical = `typical ${DEVICE_WORDS[device]}`;
   const describe = (direction: 'worse' | 'better') => {
     const changes = page.metrics.filter((m) => m.verdict === direction);
     // The score is a summary of the others, so only mention it when nothing else changed.
@@ -94,11 +102,11 @@ export function plainSummary(page: PageComparison): string {
     const extra = page.metrics.find((m) => m.key === 'bytes' && m.verdict === 'worse')?.delta;
     const file = page.grownFiles[0];
     const culprit = extra && file && file.delta >= extra / 2 ? `, mostly because of \`${file.path}\`` : '';
-    return `On a typical phone, ${joinWithAnd(worse)}${culprit}.`;
+    return `On a ${typical}, ${joinWithAnd(worse)}${culprit}.`;
   }
   const better = describe('better');
   const still = overLimit ? ' The page is still over a limit set for this project, though.' : '';
-  if (better.length > 0) return `Good news: on a typical phone, ${joinWithAnd(better)}.${still}`;
+  if (better.length > 0) return `Good news: on a ${typical}, ${joinWithAnd(better)}.${still}`;
   return `This change doesn't make the page noticeably slower for visitors.${still}`;
 }
 
@@ -109,9 +117,9 @@ function formatFile(file: FileChange): string {
 
 function formatPage(page: PageComparison, ctx: ReportContext): string[] {
   const lines = [
-    `**\`${page.page}\`** · mobile · median of ${ctx.runs} run${ctx.runs === 1 ? '' : 's'}`,
+    `**\`${page.page}\`** · ${ctx.device ?? 'mobile'} · median of ${ctx.runs} run${ctx.runs === 1 ? '' : 's'}`,
     '',
-    `**In plain words:** ${plainSummary(page)}`,
+    `**In plain words:** ${plainSummary(page, ctx.device)}`,
     '',
     '| Metric | Before | After | Change |',
     '|---|---:|---:|---|',
@@ -142,16 +150,19 @@ export function formatReport(pages: readonly PageComparison[], ctx: ReportContex
   const failing = pages.filter((page) => page.failures.length > 0);
   const gotWorse = failing.some((page) => page.metrics.some((m) => m.verdict === 'worse'));
   let title = '✅ Perf Guard: no performance regressions';
-  if (failing.length > 0) title = gotWorse ? '❌ Perf Guard: performance got worse' : '❌ Perf Guard: over budget';
+  if (failing.length > 0) {
+    const what = gotWorse ? 'performance got worse' : 'over budget';
+    title = ctx.reportOnly ? `⚠️ Perf Guard: ${what} (report-only mode, the check still passes)` : `❌ Perf Guard: ${what}`;
+  }
   const lines = [
-    MARKER,
+    markerFor(ctx.device),
     `### ${title}`,
     '',
   ];
   for (const page of pages) lines.push(...formatPage(page, ctx));
   lines.push(
     `<sub>Before: ${ctx.beforeLabel} · After: ${ctx.afterLabel} · ` +
-      `Lighthouse ${ctx.lighthouseVersion} lab test with simulated mobile throttling · ` +
+      `Lighthouse ${ctx.lighthouseVersion} lab test with simulated ${ctx.device ?? 'mobile'} throttling · ` +
       `⚠️ = worse beyond run-to-run noise; plain numbers are within noise</sub>`,
   );
   return lines.join('\n') + '\n';

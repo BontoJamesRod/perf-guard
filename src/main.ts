@@ -5,12 +5,14 @@ import * as core from '@actions/core';
 import * as github from '@actions/github';
 import { comparePage } from './compare';
 import { runShell } from './exec';
-import { formatFailure, formatReport } from './format';
+import { markerFor } from './comment';
+import { formatReport } from './format';
 import { checkoutBase, findBaseSha, removeBase } from './git';
 import { isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from './github';
 import { parseOptions } from './inputs';
 import { installLighthouse, LIGHTHOUSE_VERSION, runLighthouse } from './lighthouse';
 import { measurePages } from './measure';
+import { buildResults } from './outputs';
 
 const shortSha = (sha: string) => sha.slice(0, 7);
 
@@ -67,19 +69,19 @@ async function main(): Promise<void> {
     }
 
     // 4. Run Lighthouse on both.
-    const results = await core.group(`Run Lighthouse ${options.runs}× per page on each build`, () =>
+    const measured = await core.group(`Run Lighthouse (${options.device}) ${options.runs}× per page on each build`, () =>
       measurePages({
         beforeDir,
         afterDir,
         pages: options.pages,
         runs: options.runs,
-        runLighthouse: (url) => runLighthouse(modules, url),
+        runLighthouse: (url) => runLighthouse(modules, url, options.device),
         log: (message) => core.info(message),
       }),
     );
 
     // 5. Compare and report.
-    const comparisons = results.map((r) => comparePage(r.page, r.before, r.after, options));
+    const comparisons = measured.map((r) => comparePage(r.page, r.before, r.after, options));
     const report = formatReport(comparisons, {
       runs: options.runs,
       maxScoreDrop: options.maxScoreDrop,
@@ -87,15 +89,25 @@ async function main(): Promise<void> {
       beforeLabel: `\`${pr.base.ref}\` (${shortSha(baseSha)})`,
       afterLabel: `this PR (${shortSha(pr.head.sha)})`,
       lighthouseVersion: LIGHTHOUSE_VERSION,
+      reportOnly: !options.failOnProblems,
+      device: options.device,
     });
     await core.summary.addRaw(report).write();
     core.info(report);
 
-    if (isFromFork(pr)) {
+    const results = buildResults(comparisons);
+    core.setOutput('passed', String(results.passed));
+    core.setOutput('problems', results.problems.join('\n'));
+    core.setOutput('report', report);
+    core.setOutput('results', JSON.stringify(results));
+
+    if (!options.comment) {
+      core.info('PR comment turned off ("comment: false"). The report is in the job summary.');
+    } else if (isFromFork(pr)) {
       core.notice('This PR comes from a fork, so GitHub gives it a read-only token and Perf Guard cannot comment. The report is in the job summary.');
     } else {
       try {
-        const action = await upsertComment(commentsApi(core.getInput('github-token'), pr), report);
+        const action = await upsertComment(commentsApi(core.getInput('github-token'), pr), report, markerFor(options.device));
         core.info(`PR comment ${action}.`);
       } catch (error) {
         core.warning(
@@ -105,10 +117,12 @@ async function main(): Promise<void> {
       }
     }
 
-    // 6. Fail the check if anything got too slow.
-    const problems = comparisons.flatMap((c) => c.failures.map((f) => `${c.page}: ${formatFailure(f)}`));
+    // 6. Fail the check if anything got too slow (or only warn, in report-only mode).
+    const { problems } = results;
     if (problems.length > 0) {
-      core.setFailed(`Perf Guard found ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.join('\n')}`);
+      const message = `Perf Guard found ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.join('\n')}`;
+      if (options.failOnProblems) core.setFailed(message);
+      else core.warning(`${message}\n("fail-on-problems" is false, so the check passes.)`);
     }
   } finally {
     await removeBase(workspace, baseRoot);

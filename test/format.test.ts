@@ -71,6 +71,15 @@ describe('formatReport', () => {
     expect(report).not.toContain('Biggest new or grown files');
   });
 
+  it('says the check still passes in report-only mode', () => {
+    const page = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} });
+    const report = formatReport([page], { ...ctx, reportOnly: true });
+    expect(report).toContain('### ⚠️ Perf Guard: performance got worse (report-only mode, the check still passes)');
+    expect(report).toContain('- ❌ Performance score dropped 18 points (limit: 5).');
+    const passing = formatReport([comparePage('/', before, before, { maxScoreDrop: 5, budgets: {} })], { ...ctx, reportOnly: true });
+    expect(passing).toContain('### ✅ Perf Guard: no performance regressions');
+  });
+
   it('starts with the hidden marker so the comment can be found again', () => {
     expect(formatReport([], ctx).startsWith('<!-- perf-guard -->\n')).toBe(true);
   });
@@ -100,6 +109,18 @@ describe('formatFailure', () => {
     expect(formatFailure({ kind: 'budget', key: 'total-kb', actual: 4710.4, limit: 1500 })).toBe(
       'Page weight is 4710 KB, over the budget of 1500 KB.',
     );
+  });
+});
+
+describe('desktop reports', () => {
+  it('names the device in the header, the footer and the plain-words line', () => {
+    const page = comparePage('/', before, after, { maxScoreDrop: 5, budgets: {} });
+    const report = formatReport([page], { ...ctx, device: 'desktop' });
+    expect(report).toContain('**`/`** · desktop · median of 3 runs');
+    expect(report).toContain('simulated desktop throttling');
+    expect(report).toContain('**In plain words:** On a typical computer, ');
+    expect(report).not.toContain('phone');
+    expect(report.startsWith('<!-- perf-guard:desktop -->\n')).toBe(true);
   });
 });
 
