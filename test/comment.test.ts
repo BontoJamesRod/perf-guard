@@ -20,6 +20,13 @@ describe('findPerfGuardComment', () => {
     expect(findPerfGuardComment([{ id: 5, body: `Why does the bot write ${MARKER}?` }])).toBeUndefined();
   });
 
+  it("prefers the bot's comment over a person who pasted the marker", () => {
+    const person = { id: 1, body: `${MARKER} quoted`, user: { type: 'User' } };
+    const bot = { id: 2, body: MARKER, user: { type: 'Bot' } };
+    expect(findPerfGuardComment([person, bot])?.id).toBe(2);
+    expect(findPerfGuardComment([person])?.id).toBe(1); // a custom token posts as its owner
+  });
+
   it('picks the oldest one if there are several, so it keeps editing the same comment', () => {
     expect(findPerfGuardComment([{ id: 7, body: MARKER }, { id: 9, body: MARKER }])?.id).toBe(7);
   });

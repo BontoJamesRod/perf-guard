@@ -37,6 +37,20 @@ describe('measurePages', () => {
     expect(results[0]).toMatchObject({ page: '/', before: { score: 100, bytes: 5 }, after: { score: 90, bytes: 16 } });
   });
 
+  it('tests only the PR side of a page the PR adds', async () => {
+    await writeFile(path.join(afterDir, 'new.html'), 'new page');
+    const urls: string[] = [];
+    const fake = async (url: string) => {
+      urls.push(url);
+      return run();
+    };
+    const [result] = await measurePages({ beforeDir, afterDir, pages: ['/new.html'], runs: 2, runLighthouse: fake });
+    expect(result!.before).toBeUndefined();
+    expect(result!.after.score).toBe(100);
+    expect(new Set(urls).size).toBe(1);
+    expect(urls).toHaveLength(2);
+  });
+
   it('stops the servers even when Lighthouse fails', async () => {
     let url = '';
     const failing = async (u: string) => {

@@ -137,3 +137,37 @@ describe('plainSummary', () => {
     );
   });
 });
+
+describe('reports that used to mislead', () => {
+  it('says "over budget", not "got worse", when the page was already too slow', () => {
+    const slow = run({ lcp: 3000 });
+    const page = comparePage('/', slow, slow, { maxScoreDrop: 5, budgets: { lcp: 2500 } });
+    expect(formatReport([page], ctx)).toContain('### ❌ Perf Guard: over budget');
+    expect(plainSummary(page)).toBe(
+      "This change doesn't make the page noticeably slower for visitors. The page is still over a limit set for this project, though.",
+    );
+  });
+
+  it('shows more digits when rounding would hide why a budget broke', () => {
+    expect(formatFailure({ kind: 'budget', key: 'lcp', actual: 2520, limit: 2500 })).toBe('LCP is 2520 ms, over the budget of 2.5 s.');
+    expect(formatFailure({ kind: 'budget', key: 'cls', actual: 0.104, limit: 0.1 })).toBe('CLS is 0.104, over the budget of 0.1.');
+    expect(formatFailure({ kind: 'budget', key: 'total-kb', actual: 1500.3, limit: 1500 })).toBe('Page weight is 1500.3 KB, over the budget of 1500 KB.');
+    expect(formatFailure({ kind: 'score-drop', drop: 5.5, limit: 5 })).toBe('Performance score dropped 5.5 points (limit: 5).');
+  });
+
+  it("doesn't blame a file for a problem it didn't cause", () => {
+    const jumpy = run({ bytes: 5.02 * MB, cls: 0.3, resources: [{ path: '/small.png', bytes: 20 * KB }] });
+    const page = comparePage('/', run({ bytes: 5 * MB }), jumpy, { maxScoreDrop: 5, budgets: {} });
+    expect(plainSummary(page)).toBe('On a typical phone, things on the page jump around more while it loads.');
+  });
+
+  it('reports a new page without a comparison, and still checks its budgets', () => {
+    const ok = comparePage('/new', undefined, before, { maxScoreDrop: 5, budgets: { lcp: 2500 } });
+    const report = formatReport([ok], ctx);
+    expect(report).toContain('| Performance score | – | 100 | new |');
+    expect(report).toContain('- ✅ New page.');
+    const slow = comparePage('/new', undefined, after, { maxScoreDrop: 5, budgets: { lcp: 2500 } });
+    expect(slow.failures).toHaveLength(1);
+    expect(formatReport([slow], ctx)).toContain('### ❌ Perf Guard: over budget');
+  });
+});

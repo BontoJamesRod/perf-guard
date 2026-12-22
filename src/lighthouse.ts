@@ -10,7 +10,7 @@ import type { RunMetrics } from './types';
  * translations from disk), so the action installs these pinned versions into a temp folder instead.
  * A unit test checks they match package.json, so local tests and the action always use the same Lighthouse.
  */
-export const LIGHTHOUSE_VERSION = '13.8.0';
+export const LIGHTHOUSE_VERSION = '13.9.1';
 export const CHROME_LAUNCHER_VERSION = '1.2.3';
 
 /** The two functions we need from the `lighthouse` and `chrome-launcher` packages. */
@@ -42,7 +42,7 @@ export async function installLighthouse(dir: string): Promise<LighthouseModules>
     [
       'install',
       '--prefix', dir,
-      '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--omit=dev', '--loglevel=error',
+      '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--omit=dev', '--ignore-scripts', '--loglevel=error',
       `lighthouse@${LIGHTHOUSE_VERSION}`,
       `chrome-launcher@${CHROME_LAUNCHER_VERSION}`,
     ],
