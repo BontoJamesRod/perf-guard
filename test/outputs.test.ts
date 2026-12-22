@@ -25,7 +25,7 @@ describe('buildResults', () => {
       '/about/: Performance score dropped 20 points (limit: 5).',
       '/about/: LCP is 3.0 s, over the budget of 2.5 s.',
     ]);
-    expect(results.pages[0]).toMatchObject({ page: '/', passed: true, problems: [] });
+    expect(results.pages[0]).toMatchObject({ page: '/', isNew: false, passed: true, problems: [] });
     expect(results.pages[1]!.metrics.lcp).toEqual({ before: 1000, after: 3000, delta: 2000, verdict: 'worse' });
     expect(results.pages[1]!.grownFiles).toEqual([{ path: '/img/hero.png', before: 0, after: 2 * MB, isNew: true }]);
     expect(Object.keys(results.pages[1]!.metrics)).toEqual(['score', 'lcp', 'cls', 'tbt', 'bytes']);
@@ -36,5 +36,12 @@ describe('buildResults', () => {
     expect(results.passed).toBe(true);
     expect(listProblems([])).toEqual([]);
     expect(JSON.parse(JSON.stringify(results))).toEqual(results);
+  });
+
+  it('gives a new page null "before" values, which survive JSON', () => {
+    const results = buildResults([comparePage('/new/', undefined, after, { maxScoreDrop: 5, budgets: {} })]);
+    expect(results.pages[0]!.isNew).toBe(true);
+    expect(results.pages[0]!.metrics.lcp.before).toBeNull();
+    expect(JSON.parse(JSON.stringify(results)).pages[0].metrics.lcp.before).toBeNull();
   });
 });

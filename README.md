@@ -137,8 +137,10 @@ In the **Change** column, ⚠️ means "worse beyond run-to-run noise", ✅ mean
 - **Noise check that adapts to the page.** Fixed thresholds alone weren't enough: on my animation-heavy portfolio, LCP for *identical code* landed at either ~1.5 s or ~2.0 s, so a fixed rule would have put "⚠️ +447 ms" on a PR that changed nothing. Requiring the before and after runs to not overlap fixed that, and the 4.4 MB image is still caught.
 - **Pure logic, tested without Chrome.** Median, comparison, budgets, report text and comment lookup are plain functions in `src/` with Vitest tests. Chrome, git and the GitHub API are passed in or kept at the edges.
 - **One comment per PR.** The comment starts with a hidden `<!-- perf-guard -->` marker. On the next push Perf Guard finds that comment and edits it instead of adding a new one. With `device: desktop` the marker is `<!-- perf-guard:desktop -->`, so mobile and desktop runs keep separate comments.
+- **Fair comparison.** "Before" is the exact base commit GitHub merged the PR onto, not the one from when the PR was opened, so a PR isn't blamed for changes other people merged in the meantime.
+- **The token stays private.** Build commands and npm packages run without the action's inputs, so they can't read the token that posts comments.
 - **Fork PRs.** GitHub gives PRs from forks a read-only token, so Perf Guard skips the comment there and writes the report only to the job summary (`$GITHUB_STEP_SUMMARY`), which always works.
-- **Lighthouse is installed at runtime, not bundled.** Lighthouse loads its audits and translations from disk, so it breaks inside an `ncc` bundle, and shipping its `node_modules` would add ~98 MB to the repo. The action installs one pinned version (13.8.0) into the runner's temp folder, which takes about 5 seconds. A unit test keeps that version in sync with `package.json`.
+- **Lighthouse is installed at runtime, not bundled.** Lighthouse loads its audits and translations from disk, so it breaks inside an `ncc` bundle, and shipping its `node_modules` would add ~98 MB to the repo. The action installs one pinned version (13.9.1) into the runner's temp folder, which takes about 5 seconds. A unit test keeps that version in sync with `package.json`.
 
 ## Demo
 
@@ -159,6 +161,7 @@ These are the numbers from GitHub's own runners. A local end-to-end run (`npm ru
 - **Scores vary from run to run**, which is why it runs 3 times, takes the median, and labels overlapping results as noise. The trade-off: on a jumpy page, a real but moderate slowdown can also be labelled noise, and a regression of 1–2 points can slip through. The score limit and budgets still apply. Raise `runs` for more certainty, at the cost of time.
 - **No INP.** Interaction to Next Paint needs real user input. TBT is the usual lab stand-in.
 - **Static sites only.** It serves a folder. Sites that need a running server (SSR, APIs, logins) aren't supported.
+- **New pages have no "before".** If a PR adds a page, Perf Guard tests only the new version and checks it against your budgets.
 - **Budgets are absolute.** If `main` is already over a budget, every PR fails until someone fixes it. That's on purpose.
 - Needs `npm`, `git` and Chrome on the runner. GitHub's Ubuntu runners have all three. Only `pull_request` events are supported.
 

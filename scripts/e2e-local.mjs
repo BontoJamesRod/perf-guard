@@ -1,6 +1,6 @@
 // End-to-end test of the BUNDLED action (dist/index.js), run the way GitHub runs it, but on this machine:
 //  - a local git "remote" with a `main` branch (demo/ site) and a pull request branch,
-//  - a shallow clone of the PR branch as the workspace (like actions/checkout),
+//  - a shallow clone of the PR's test merge as the workspace (like actions/checkout),
 //  - a fake GitHub API that stores PR comments in memory,
 //  - real `npm install` of Lighthouse, real Chrome, real Lighthouse runs.
 //
@@ -71,13 +71,21 @@ if (scenario === 'slow') {
 }
 git(seed, 'add', '-A');
 git(seed, 'commit', '-q', '-m', `${scenario} change`);
-git(seed, '-c', 'push.negotiate=false', 'push', '-q', remote, 'main', 'pr');
-const baseSha = git(seed, 'rev-parse', 'main');
+const baseSha = git(seed, 'rev-parse', 'main'); // what the event says; stale after the next commit
 const headSha = git(seed, 'rev-parse', 'pr');
+// Someone else's commit lands on main, then GitHub makes its test merge of the PR into the new main.
+git(seed, 'checkout', '-q', 'main');
+writeFileSync(path.join(seed, 'NOTES.md'), 'merged by someone else\n');
+git(seed, 'add', '-A');
+git(seed, 'commit', '-q', '-m', 'unrelated change on main');
+const realBaseSha = git(seed, 'rev-parse', 'main');
+git(seed, 'checkout', '-q', '-b', 'merge');
+git(seed, 'merge', '-q', '--no-ff', '-m', 'test merge', 'pr');
+git(seed, '-c', 'push.negotiate=false', 'push', '-q', remote, 'main', 'pr', 'merge');
 
-// 2. The workspace: a shallow clone of the PR branch, like actions/checkout.
+// 2. The workspace: a shallow clone of the test merge, like actions/checkout.
 const workspace = path.join(tmp, 'workspace');
-git(tmp, 'clone', '-q', '--depth=1', '--branch', 'pr', `file://${remote}`, workspace);
+git(tmp, 'clone', '-q', '--depth=1', '--branch', 'merge', `file://${remote}`, workspace);
 
 // 3. A fake GitHub API that keeps comments in memory.
 const comments = [];
@@ -139,7 +147,7 @@ async function runAction(attempt) {
     INPUT_RUNS: '3',
     'INPUT_MAX-SCORE-DROP': '5',
     INPUT_BUDGETS: 'lcp: 2500\ntotal-kb: 1500',
-    'INPUT_BUILD-COMMAND': build ? 'mkdir -p public && cp -r demo/. public/' : '',
+    'INPUT_BUILD-COMMAND': build ? 'test -z "$(env | grep GITHUB-TOKEN)" && mkdir -p public && cp -r demo/. public/' : '',
     INPUT_DEVICE: desktop ? 'desktop' : 'mobile',
     'INPUT_FAIL-ON-PROBLEMS': reportOnly ? 'false' : 'true',
     'INPUT_GITHUB-TOKEN': 'fake-token-for-local-test',
@@ -160,6 +168,7 @@ const checks = [
   [`exit code is ${expectedCode}`, last.code === expectedCode && first.code === expectedCode],
   ['exactly one PR comment exists', comments.length === 1],
   ['comment starts with the hidden marker', comments[0]?.body.startsWith(desktop ? '<!-- perf-guard:desktop -->' : '<!-- perf-guard -->')],
+  ['compared with the base commit that was really merged', comments[0]?.body.includes(realBaseSha.slice(0, 7))],
   ['job summary has the report', last.summary.includes('Perf Guard')],
   [`"passed" output is ${scenario === 'text'}`, new RegExp(`^passed<<.+\\n${scenario === 'text'}\\n`, 'm').test(last.outputs)],
   ...(desktop ? [['report says desktop', comments[0]?.body.includes('· desktop ·')]] : []),

@@ -1,7 +1,7 @@
 import { markerFor } from './comment';
 import { METRICS, type Failure, type FileChange, type MetricChange, type PageComparison } from './compare';
 import type { Device } from './types';
-import { formatBytes, formatCls, formatMs, formatScore, formatSigned } from './units';
+import { formatBytes, formatCls, formatMs, formatSigned } from './units';
 
 /** Extra facts shown in the report that don't come from the comparison itself. */
 export interface ReportContext {
@@ -22,8 +22,9 @@ export interface ReportContext {
 
 const DEVICE_WORDS: Record<Device, string> = { mobile: 'phone', desktop: 'computer' };
 
-/** The "Change" cell: ✅ for no/positive change, ⚠️ for a real regression, plain text for noise. */
+/** The "Change" cell: "new" for a new page, ✅ for no/positive change, ⚠️ for a real regression, plain text for noise. */
 export function formatChange(change: MetricChange): string {
+  if (change.verdict === 'new') return 'new';
   if (change.verdict === 'same') return '✅';
   const def = METRICS.find((m) => m.key === change.key)!;
   const text = formatSigned(change.delta, def.format);
@@ -32,21 +33,30 @@ export function formatChange(change: MetricChange): string {
   return text;
 }
 
+/** Use the short text, unless it rounds to the same thing as the limit ("2.5 s, over the budget of 2.5 s"). */
+function distinct(short: string, limit: string, exact: string): string {
+  return short === limit ? exact : short;
+}
+
+function overMs(actual: number, limit: number): string {
+  return `${distinct(formatMs(actual), formatMs(limit), `${Math.ceil(actual)} ms`)}, over the budget of ${formatMs(limit)}`;
+}
+
 /** One sentence explaining why the check failed. */
 export function formatFailure(failure: Failure): string {
   if (failure.kind === 'score-drop') {
-    return `Performance score dropped ${formatScore(failure.drop)} points (limit: ${failure.limit}).`;
+    return `Performance score dropped ${Number(failure.drop.toFixed(1))} points (limit: ${failure.limit}).`;
   }
   const { key, actual, limit } = failure;
   switch (key) {
     case 'lcp':
-      return `LCP is ${formatMs(actual)}, over the budget of ${formatMs(limit)}.`;
+      return `LCP is ${overMs(actual, limit)}.`;
     case 'tbt':
-      return `TBT is ${formatMs(actual)}, over the budget of ${formatMs(limit)}.`;
+      return `TBT is ${overMs(actual, limit)}.`;
     case 'cls':
-      return `CLS is ${formatCls(actual)}, over the budget of ${limit}.`;
+      return `CLS is ${distinct(formatCls(actual), formatCls(limit), String(Math.ceil(actual * 1e4) / 1e4))}, over the budget of ${limit}.`;
     case 'total-kb':
-      return `Page weight is ${Math.round(actual)} KB, over the budget of ${limit} KB.`;
+      return `Page weight is ${distinct(String(Math.round(actual)), String(Math.round(limit)), String(Math.ceil(actual * 10) / 10))} KB, over the budget of ${limit} KB.`;
   }
 }
 
@@ -77,18 +87,27 @@ export function plainSummary(page: PageComparison, device: Device = 'mobile'): s
     return shown.map((m) => {
       const def = METRICS.find((d) => d.key === m.key)!;
       const text = PLAIN_WORDS[m.key][direction].replace('{d}', def.format(Math.abs(m.delta)));
-      return m.key === 'lcp' ? `${text} (${def.format(m.before)} → ${def.format(m.after)})` : text;
+      return m.key === 'lcp' && m.before !== undefined ? `${text} (${def.format(m.before)} → ${def.format(m.after)})` : text;
     });
   };
 
+  const overLimit = page.failures.length > 0;
+  if (page.isNew) {
+    return `This page is new, so there is nothing to compare it with yet.${overLimit ? ' It is over a limit set for this project.' : ''}`;
+  }
+
   const worse = describe('worse');
   if (worse.length > 0) {
-    const culprit = page.grownFiles[0] ? `, mostly because of \`${page.grownFiles[0].path}\`` : '';
+    // Blame a file only if the page got heavier and that file is at least half of the extra weight.
+    const extra = page.metrics.find((m) => m.key === 'bytes' && m.verdict === 'worse')?.delta;
+    const file = page.grownFiles[0];
+    const culprit = extra && file && file.delta >= extra / 2 ? `, mostly because of \`${file.path}\`` : '';
     return `On a ${typical}, ${joinWithAnd(worse)}${culprit}.`;
   }
   const better = describe('better');
-  if (better.length > 0) return `Good news: on a ${typical}, ${joinWithAnd(better)}.`;
-  return "This change doesn't make the page noticeably slower for visitors.";
+  const still = overLimit ? ' The page is still over a limit set for this project, though.' : '';
+  if (better.length > 0) return `Good news: on a ${typical}, ${joinWithAnd(better)}.${still}`;
+  return `This change doesn't make the page noticeably slower for visitors.${still}`;
 }
 
 function formatFile(file: FileChange): string {
@@ -107,7 +126,7 @@ function formatPage(page: PageComparison, ctx: ReportContext): string[] {
   ];
   for (const change of page.metrics) {
     const def = METRICS.find((m) => m.key === change.key)!;
-    lines.push(`| ${change.label} | ${def.format(change.before)} | ${def.format(change.after)} | ${formatChange(change)} |`);
+    lines.push(`| ${change.label} | ${change.before === undefined ? '–' : def.format(change.before)} | ${def.format(change.after)} | ${formatChange(change)} |`);
   }
   lines.push('');
 
@@ -119,7 +138,8 @@ function formatPage(page: PageComparison, ctx: ReportContext): string[] {
     for (const failure of page.failures) lines.push(`- ❌ ${formatFailure(failure)}`);
   } else {
     const budgets = ctx.hasBudgets ? ' and all budgets were met' : '';
-    lines.push(`- ✅ Score didn't drop more than ${ctx.maxScoreDrop} points${budgets}.`);
+    if (page.isNew) lines.push(`- ✅ New page${budgets}.`);
+    else lines.push(`- ✅ Score didn't drop more than ${ctx.maxScoreDrop} points${budgets}.`);
   }
   lines.push('');
   return lines;
@@ -127,14 +147,16 @@ function formatPage(page: PageComparison, ctx: ReportContext): string[] {
 
 /** The whole report: used for the PR comment and the job summary. */
 export function formatReport(pages: readonly PageComparison[], ctx: ReportContext): string {
-  const failed = pages.some((page) => page.failures.length > 0);
+  const failing = pages.filter((page) => page.failures.length > 0);
+  const gotWorse = failing.some((page) => page.metrics.some((m) => m.verdict === 'worse'));
+  let title = '✅ Perf Guard: no performance regressions';
+  if (failing.length > 0) {
+    const what = gotWorse ? 'performance got worse' : 'over budget';
+    title = ctx.reportOnly ? `⚠️ Perf Guard: ${what} (report-only mode, the check still passes)` : `❌ Perf Guard: ${what}`;
+  }
   const lines = [
     markerFor(ctx.device),
-    failed
-      ? ctx.reportOnly
-        ? '### ⚠️ Perf Guard: performance got worse (report-only mode, the check still passes)'
-        : '### ❌ Perf Guard: performance got worse'
-      : '### ✅ Perf Guard: no performance regressions',
+    `### ${title}`,
     '',
   ];
   for (const page of pages) lines.push(...formatPage(page, ctx));

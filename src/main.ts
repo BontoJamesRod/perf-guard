@@ -5,9 +5,9 @@ import * as core from '@actions/core';
 import * as github from '@actions/github';
 import { comparePage } from './compare';
 import { runShell } from './exec';
-import { formatReport } from './format';
-import { checkoutBase, removeBase } from './git';
 import { markerFor } from './comment';
+import { formatReport } from './format';
+import { checkoutBase, findBaseSha, removeBase } from './git';
 import { isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from './github';
 import { parseOptions } from './inputs';
 import { installLighthouse, LIGHTHOUSE_VERSION, runLighthouse } from './lighthouse';
@@ -30,12 +30,6 @@ function commentsApi(token: string, pr: PullRequestInfo): CommentsApi {
   };
 }
 
-function requireFolder(dir: string, description: string): void {
-  if (!existsSync(dir)) {
-    throw new Error(`The ${description} has no "${path.basename(dir)}" folder (looked in ${dir}). Check the "path" input.`);
-  }
-}
-
 async function main(): Promise<void> {
   const options = parseOptions((name) => core.getInput(name));
   const pr = github.context.payload.pull_request as PullRequestInfo | undefined;
@@ -47,6 +41,8 @@ async function main(): Promise<void> {
   const temp = process.env.RUNNER_TEMP ?? tmpdir();
   const baseRoot = path.join(temp, 'perf-guard-base');
 
+  const baseSha = await findBaseSha(workspace, pr.head.sha, pr.base.sha);
+
   // 1. Get Lighthouse (pinned version, installed with npm).
   const modules = await core.group(`Install Lighthouse ${LIGHTHOUSE_VERSION}`, () =>
     installLighthouse(path.join(temp, 'perf-guard-lighthouse')),
@@ -54,8 +50,8 @@ async function main(): Promise<void> {
 
   try {
     // 2. "Before" = the base branch, checked out next to the PR code.
-    await core.group(`Check out base branch ${pr.base.ref} (${shortSha(pr.base.sha)})`, () =>
-      checkoutBase(workspace, pr.base.sha, baseRoot),
+    await core.group(`Check out base branch ${pr.base.ref} (${shortSha(baseSha)})`, () =>
+      checkoutBase(workspace, baseSha, baseRoot),
     );
 
     // 3. Build both, if there's a build step.
@@ -65,8 +61,12 @@ async function main(): Promise<void> {
     }
     const beforeDir = path.join(baseRoot, options.path);
     const afterDir = path.join(workspace, options.path);
-    requireFolder(beforeDir, `base branch (${pr.base.ref})`);
-    requireFolder(afterDir, 'pull request');
+    if (!existsSync(afterDir)) {
+      throw new Error(`The pull request has no "${options.path}" folder (looked in ${afterDir}). Check the "path" input.`);
+    }
+    if (!existsSync(beforeDir)) {
+      core.notice(`The base branch has no "${options.path}" folder, so every page counts as new and only budgets are checked.`);
+    }
 
     // 4. Run Lighthouse on both.
     const measured = await core.group(`Run Lighthouse (${options.device}) ${options.runs}× per page on each build`, () =>
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       runs: options.runs,
       maxScoreDrop: options.maxScoreDrop,
       hasBudgets: Object.keys(options.budgets).length > 0,
-      beforeLabel: `\`${pr.base.ref}\` (${shortSha(pr.base.sha)})`,
+      beforeLabel: `\`${pr.base.ref}\` (${shortSha(baseSha)})`,
       afterLabel: `this PR (${shortSha(pr.head.sha)})`,
       lighthouseVersion: LIGHTHOUSE_VERSION,
       reportOnly: !options.failOnProblems,

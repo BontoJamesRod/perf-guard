@@ -5,7 +5,8 @@ import { formatBytes, formatMs } from './units';
 
 export interface PageResult {
   page: string;
-  before: PageSummary;
+  /** Undefined when the page doesn't exist on the base branch (the PR adds it). */
+  before: PageSummary | undefined;
   after: PageSummary;
 }
 
@@ -33,6 +34,10 @@ export async function withRetries<T>(fn: () => Promise<T>, retries: number, onRe
   }
 }
 
+async function exists(url: string): Promise<boolean> {
+  return (await fetch(url, { method: 'HEAD' })).ok;
+}
+
 /**
  * Serve both builds at once and test every page `runs` times on each.
  * Runs alternate before, after, before, after... so if the machine gets slower halfway through
@@ -47,9 +52,12 @@ export async function measurePages(options: MeasureOptions): Promise<PageResult[
   try {
     const results: PageResult[] = [];
     for (const page of options.pages) {
+      const isNew = !(await exists(servers.before.url + page)) && (await exists(servers.after.url + page));
+      if (isNew) log(`${page} is new in this PR, so there is no "before" to test.`);
+      const sides = isNew ? (['after'] as const) : (['before', 'after'] as const);
       const runs: Record<'before' | 'after', RunMetrics[]> = { before: [], after: [] };
       for (let i = 1; i <= options.runs; i++) {
-        for (const side of ['before', 'after'] as const) {
+        for (const side of sides) {
           const url = servers[side].url + page;
           const metrics = await withRetries(() => options.runLighthouse(url), options.retries ?? 1, (error) =>
             log(`${page} ${side} run ${i}/${options.runs} failed (${error instanceof Error ? error.message : String(error)}), trying again.`),
@@ -61,7 +69,7 @@ export async function measurePages(options: MeasureOptions): Promise<PageResult[
           );
         }
       }
-      results.push({ page, before: summarizeRuns(runs.before), after: summarizeRuns(runs.after) });
+      results.push({ page, before: isNew ? undefined : summarizeRuns(runs.before), after: summarizeRuns(runs.after) });
     }
     return results;
   } finally {

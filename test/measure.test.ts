@@ -51,6 +51,20 @@ describe('measurePages', () => {
     expect(log[0]).toBe('/ before run 1/1 failed (Chrome crashed), trying again.');
   });
 
+  it('tests only the PR side of a page the PR adds', async () => {
+    await writeFile(path.join(afterDir, 'new.html'), 'new page');
+    const urls: string[] = [];
+    const fake = async (url: string) => {
+      urls.push(url);
+      return run();
+    };
+    const [result] = await measurePages({ beforeDir, afterDir, pages: ['/new.html'], runs: 2, runLighthouse: fake });
+    expect(result!.before).toBeUndefined();
+    expect(result!.after.score).toBe(100);
+    expect(new Set(urls).size).toBe(1);
+    expect(urls).toHaveLength(2);
+  });
+
   it('stops the servers even when Lighthouse fails', async () => {
     let url = '';
     const failing = async (u: string) => {

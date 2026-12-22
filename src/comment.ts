@@ -17,9 +17,15 @@ export function markerFor(device: Device = 'mobile'): string {
 export interface CommentLike {
   id: number;
   body?: string | null;
+  user?: { type?: string } | null;
 }
 
-/** Find the comment Perf Guard posted earlier on this PR, if any. */
+/**
+ * Find the comment Perf Guard posted earlier on this PR, if any.
+ * Bot comments win, so a person who pastes our marker doesn't get their comment overwritten. Comments by people
+ * still count when there is no bot one, because a custom `github-token` posts as its owner.
+ */
 export function findPerfGuardComment<T extends CommentLike>(comments: readonly T[], marker = MARKER): T | undefined {
-  return comments.find((comment) => (comment.body ?? '').trimStart().startsWith(marker));
+  const marked = comments.filter((comment) => (comment.body ?? '').trimStart().startsWith(marker));
+  return marked.find((comment) => comment.user?.type === 'Bot') ?? marked[0];
 }

@@ -8,9 +8,11 @@ export interface Results {
   problems: string[];
   pages: {
     page: string;
+    /** True when the PR adds this page, so there is no "before". */
+    isNew: boolean;
     passed: boolean;
     problems: string[];
-    metrics: Record<MetricKey, { before: number; after: number; delta: number; verdict: Verdict }>;
+    metrics: Record<MetricKey, { before: number | null; after: number; delta: number; verdict: Verdict }>;
     grownFiles: { path: string; before: number; after: number; isNew: boolean }[];
   }[];
 }
@@ -27,10 +29,11 @@ export function buildResults(pages: readonly PageComparison[]): Results {
     problems,
     pages: pages.map((p) => ({
       page: p.page,
+      isNew: p.isNew,
       passed: p.failures.length === 0,
       problems: p.failures.map(formatFailure),
       metrics: Object.fromEntries(
-        p.metrics.map((m) => [m.key, { before: m.before, after: m.after, delta: m.delta, verdict: m.verdict }]),
+        p.metrics.map((m) => [m.key, { before: m.before ?? null, after: m.after, delta: m.delta, verdict: m.verdict }]),
       ) as Results['pages'][number]['metrics'],
       grownFiles: p.grownFiles.map(({ path, before, after, isNew }) => ({ path, before, after, isNew })),
     })),
