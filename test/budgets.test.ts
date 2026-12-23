@@ -47,3 +47,7 @@ describe('checkBudgets', () => {
     expect(checkBudgets(page, {})).toEqual([]);
   });
 });
+
+it('allows commas inside comments', () => {
+  expect(parseBudgets('lcp: 2500 # Google says 2.5 s, or less\ncls: 0.1')).toEqual({ lcp: 2500, cls: 0.1 });
+});

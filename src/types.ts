@@ -1,3 +1,6 @@
+/** Which kind of device Lighthouse pretends to be. */
+export type Device = 'mobile' | 'desktop';
+
 /** One file the page downloaded. */
 export interface Resource {
   /**

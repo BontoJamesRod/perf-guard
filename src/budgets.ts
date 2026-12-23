@@ -27,8 +27,9 @@ function isBudgetKey(key: string): key is BudgetKey {
  */
 export function parseBudgets(text: string): Budgets {
   const budgets: Budgets = {};
-  for (const raw of text.split(/[\n,]/)) {
-    const line = raw.replace(/#.*/, '').trim();
+  // Remove comments first: a comment may contain a comma.
+  for (const raw of text.replace(/#.*/g, '').split(/[\n,]/)) {
+    const line = raw.trim();
     if (!line) continue;
     const match = /^([a-z-]+)\s*[:=]\s*(\d*\.?\d+)$/i.exec(line);
     if (!match) {

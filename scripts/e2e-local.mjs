@@ -1,6 +1,6 @@
 // End-to-end test of the BUNDLED action (dist/index.js), run the way GitHub runs it, but on this machine:
 //  - a local git "remote" with a `main` branch (demo/ site) and a pull request branch,
-//  - a shallow clone of the PR branch as the workspace (like actions/checkout),
+//  - a shallow clone of the PR's test merge as the workspace (like actions/checkout),
 //  - a fake GitHub API that stores PR comments in memory,
 //  - real `npm install` of Lighthouse, real Chrome, real Lighthouse runs.
 //
@@ -8,6 +8,8 @@
 //   node scripts/e2e-local.mjs text                    # expects: comment posted, check passes
 //   node scripts/e2e-local.mjs slow --twice            # also checks the 2nd run edits the same comment
 //   node scripts/e2e-local.mjs text --build            # also tests the build-command input
+//   node scripts/e2e-local.mjs slow --report-only      # fail-on-problems: false, so the check passes with a warning
+//   node scripts/e2e-local.mjs text --desktop          # device: desktop (Lighthouse desktop preset)
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -20,8 +22,11 @@ const scenario = process.argv[2];
 const twice = process.argv.includes('--twice');
 // --build: copy the site to public/ with a build command, to test the build-command input too.
 const build = process.argv.includes('--build');
+// --report-only: set fail-on-problems to false; a slow PR then still reports problems but exits 0.
+const reportOnly = process.argv.includes('--report-only');
+const desktop = process.argv.includes('--desktop');
 if (scenario !== 'slow' && scenario !== 'text') {
-  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build]');
+  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build] [--report-only] [--desktop]');
   process.exit(2);
 }
 
@@ -66,13 +71,21 @@ if (scenario === 'slow') {
 }
 git(seed, 'add', '-A');
 git(seed, 'commit', '-q', '-m', `${scenario} change`);
-git(seed, '-c', 'push.negotiate=false', 'push', '-q', remote, 'main', 'pr');
-const baseSha = git(seed, 'rev-parse', 'main');
+const baseSha = git(seed, 'rev-parse', 'main'); // what the event says; stale after the next commit
 const headSha = git(seed, 'rev-parse', 'pr');
+// Someone else's commit lands on main, then GitHub makes its test merge of the PR into the new main.
+git(seed, 'checkout', '-q', 'main');
+writeFileSync(path.join(seed, 'NOTES.md'), 'merged by someone else\n');
+git(seed, 'add', '-A');
+git(seed, 'commit', '-q', '-m', 'unrelated change on main');
+const realBaseSha = git(seed, 'rev-parse', 'main');
+git(seed, 'checkout', '-q', '-b', 'merge');
+git(seed, 'merge', '-q', '--no-ff', '-m', 'test merge', 'pr');
+git(seed, '-c', 'push.negotiate=false', 'push', '-q', remote, 'main', 'pr', 'merge');
 
-// 2. The workspace: a shallow clone of the PR branch, like actions/checkout.
+// 2. The workspace: a shallow clone of the test merge, like actions/checkout.
 const workspace = path.join(tmp, 'workspace');
-git(tmp, 'clone', '-q', '--depth=1', '--branch', 'pr', `file://${remote}`, workspace);
+git(tmp, 'clone', '-q', '--depth=1', '--branch', 'merge', `file://${remote}`, workspace);
 
 // 3. A fake GitHub API that keeps comments in memory.
 const comments = [];
@@ -115,6 +128,8 @@ writeFileSync(
 async function runAction(attempt) {
   const summary = path.join(tmp, `summary-${attempt}.md`);
   writeFileSync(summary, '');
+  const outputFile = path.join(tmp, `outputs-${attempt}.txt`);
+  writeFileSync(outputFile, '');
   const env = {
     ...process.env,
     GITHUB_ACTIONS: 'true',
@@ -124,6 +139,7 @@ async function runAction(attempt) {
     GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
     GITHUB_WORKSPACE: workspace,
     GITHUB_STEP_SUMMARY: summary,
+    GITHUB_OUTPUT: outputFile,
     RUNNER_TEMP: path.join(tmp, 'runner-temp'),
     // Inputs arrive as INPUT_<NAME> environment variables, exactly like on GitHub.
     INPUT_PATH: build ? 'public' : 'demo',
@@ -131,13 +147,15 @@ async function runAction(attempt) {
     INPUT_RUNS: '3',
     'INPUT_MAX-SCORE-DROP': '5',
     INPUT_BUDGETS: 'lcp: 2500\ntotal-kb: 1500',
-    'INPUT_BUILD-COMMAND': build ? 'mkdir -p public && cp -r demo/. public/' : '',
+    'INPUT_BUILD-COMMAND': build ? 'test -z "$(env | grep GITHUB-TOKEN)" && mkdir -p public && cp -r demo/. public/' : '',
+    INPUT_DEVICE: desktop ? 'desktop' : 'mobile',
+    'INPUT_FAIL-ON-PROBLEMS': reportOnly ? 'false' : 'true',
     'INPUT_GITHUB-TOKEN': 'fake-token-for-local-test',
   };
   const code = await new Promise((resolve) => {
     spawn('node', [path.join(repoRoot, 'dist/index.js')], { cwd: workspace, env, stdio: 'inherit' }).on('close', resolve);
   });
-  return { code, summary: readFileSync(summary, 'utf8') };
+  return { code, summary: readFileSync(summary, 'utf8'), outputs: readFileSync(outputFile, 'utf8') };
 }
 
 const first = await runAction(1);
@@ -145,18 +163,23 @@ const second = twice ? await runAction(2) : undefined;
 api.close();
 
 const last = second ?? first;
-const expectedCode = scenario === 'slow' ? 1 : 0;
+const expectedCode = scenario === 'slow' && !reportOnly ? 1 : 0;
 const checks = [
   [`exit code is ${expectedCode}`, last.code === expectedCode && first.code === expectedCode],
   ['exactly one PR comment exists', comments.length === 1],
-  ['comment starts with the hidden marker', comments[0]?.body.startsWith('<!-- perf-guard -->')],
+  ['comment starts with the hidden marker', comments[0]?.body.startsWith(desktop ? '<!-- perf-guard:desktop -->' : '<!-- perf-guard -->')],
+  ['compared with the base commit that was really merged', comments[0]?.body.includes(realBaseSha.slice(0, 7))],
   ['job summary has the report', last.summary.includes('Perf Guard')],
+  [`"passed" output is ${scenario === 'text'}`, new RegExp(`^passed<<.+\\n${scenario === 'text'}\\n`, 'm').test(last.outputs)],
+  ...(desktop ? [['report says desktop', comments[0]?.body.includes('· desktop ·')]] : []),
+  ...(reportOnly ? [['comment says report-only mode', comments[0]?.body.includes('report-only mode')]] : []),
+  ['"results" output is set', /^results<</m.test(last.outputs)],
   [twice ? 'second run updated the comment (PATCH), no new POST' : 'first run created the comment (POST)',
     twice ? requests.filter((r) => r.startsWith('PATCH')).length === 1 && requests.filter((r) => r.startsWith('POST')).length === 1
           : requests.some((r) => r.startsWith('POST'))],
 ];
 console.log('\n================ E2E RESULT ================');
-console.log(`Scenario: ${scenario}${twice ? ' (run twice)' : ''}${build ? ' (with build-command)' : ''}   Temp folder: ${tmp}`);
+console.log(`Scenario: ${scenario}${twice ? ' (run twice)' : ''}${build ? ' (with build-command)' : ''}${reportOnly ? ' (report-only)' : ''}${desktop ? ' (desktop)' : ''}   Temp folder: ${tmp}`);
 console.log('API calls:', requests.join(', '));
 for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
 writeFileSync(path.join(tmp, 'comment.md'), comments[0]?.body ?? '');

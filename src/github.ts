@@ -1,4 +1,4 @@
-import { findPerfGuardComment, type CommentLike } from './comment';
+import { findPerfGuardComment, MARKER, type CommentLike } from './comment';
 
 /** The three comment operations we need. An interface, so tests can pass a fake instead of the GitHub API. */
 export interface CommentsApi {
@@ -8,8 +8,8 @@ export interface CommentsApi {
 }
 
 /** Edit Perf Guard's earlier comment if there is one; otherwise post a new one. One comment per PR, no spam. */
-export async function upsertComment(api: CommentsApi, body: string): Promise<'created' | 'updated'> {
-  const existing = findPerfGuardComment(await api.list());
+export async function upsertComment(api: CommentsApi, body: string, marker = MARKER): Promise<'created' | 'updated'> {
+  const existing = findPerfGuardComment(await api.list(), marker);
   if (existing) {
     await api.update(existing.id, body);
     return 'updated';
