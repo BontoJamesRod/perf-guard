@@ -6,7 +6,7 @@ A GitHub Action that runs Lighthouse on your site before and after every pull re
 
 ![Perf Guard comment on a pull request that adds a 4.4 MB image: score 100 → 75, LCP 753 ms → 23.5 s, check failed](docs/comment-slow-pr.png)
 
-<sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [an all-green comment](docs/comment-text-pr.png) and passed.</sub>
+<sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [this comment](docs/comment-text-pr.png) and passed.</sub>
 
 ## What is this, in plain English?
 
@@ -21,7 +21,7 @@ When people build a website together, every change goes through a **pull request
 
 Think of it as a smoke detector for website speed: quiet when nothing is wrong, loud when something is.
 
-**In the demo:** adding one oversized 4.4 MB photo made the main content take **23.5 seconds** to appear on a phone instead of **0.75 seconds**. Perf Guard caught it and failed the check. A change that only reworded a sentence passed with all green checks.
+**In the demo:** adding one oversized 4.4 MB photo made the main content take **23.5 seconds** to appear on a phone instead of **0.75 seconds**. Perf Guard caught it and failed the check. A change that only reworded a sentence passed.
 
 ### What the numbers in the comment mean
 
@@ -153,7 +153,7 @@ This repo tests itself: [`demo/`](demo/) is a small static site, and [`.github/w
 | Demo PR | What it changes | Result (Lighthouse 13.9.1, median of 3) |
 |---|---|---|
 | [Slow PR](https://github.com/BontoJamesRod/perf-guard/pull/1) | Adds a 4.4 MB PNG hero image | Score 100 → 75, LCP 753 ms → 23.5 s, page weight 3 KB → 4.4 MB. **Check fails** (score drop + 2 budgets). |
-| [Text-only PR](https://github.com/BontoJamesRod/perf-guard/pull/2) | Rewords one sentence | Every metric unchanged. **Check passes.** |
+| [Text-only PR](https://github.com/BontoJamesRod/perf-guard/pull/2) | Rewords one sentence | No real change in any metric. **Check passes.** |
 
 These are the numbers from GitHub's own runners. A local end-to-end run (`npm run e2e`) gives nearly identical results.
 
