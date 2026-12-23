@@ -6,7 +6,7 @@ A GitHub Action that runs Lighthouse on your site before and after every pull re
 
 ![Perf Guard comment on a pull request that adds a 4.4 MB image: score 100 → 75, LCP 753 ms → 23.5 s, check failed](docs/comment-slow-pr.png)
 
-<sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [an all-green comment](docs/comment-text-pr.png) and passed.</sub>
+<sub>The real comment Perf Guard posted on [demo PR #1](https://github.com/BontoJamesRod/perf-guard/pull/1), which adds an unoptimized 4.4 MB hero image. The text-only [demo PR #2](https://github.com/BontoJamesRod/perf-guard/pull/2) got [this comment](docs/comment-text-pr.png) and passed.</sub>
 
 ## What is this, in plain English?
 
@@ -17,11 +17,11 @@ When people build a website together, every change goes through a **pull request
 1. **Opens the website twice**, once as it is now and once with the change, on a simulated budget phone with a slow mobile connection.
 2. **Times each one 3 times** and keeps the middle result, because timings wobble a little every run, like a stopwatch.
 3. **Posts one comment** on the proposal saying what got slower or faster, in plain words first and then the numbers.
-4. **Blocks the change** with a red ❌ if it makes the site clearly slower, so it can't go live by accident.
+4. **Fails the check** with a red ❌ if the change makes the site clearly slower. With [one GitHub setting](#make-a-failed-check-block-merging), that also blocks merging, so it can't go live by accident.
 
 Think of it as a smoke detector for website speed: quiet when nothing is wrong, loud when something is.
 
-**In the demo:** adding one oversized 4.4 MB photo made the main content take **23.5 seconds** to appear on a phone instead of **0.75 seconds**. Perf Guard caught it and blocked the change. A change that only reworded a sentence passed with all green checks.
+**In the demo:** adding one oversized 4.4 MB photo made the main content take **23.5 seconds** to appear on a phone instead of **0.75 seconds**. Perf Guard caught it and failed the check. A change that only reworded a sentence passed.
 
 ### What the numbers in the comment mean
 
@@ -92,6 +92,10 @@ jobs:
 
 The check **fails** if the score drops by more than `max-score-drop` on any page, or if any budget is broken (unless `fail-on-problems` is `false`).
 
+### Make a failed check block merging
+
+By default GitHub shows the red ❌ but still lets you merge. To block it, open the repo's **Settings → Rules → Rulesets → New branch ruleset**, target the default branch, turn on **Require status checks to pass**, and add the check by its job name (`perf-guard` in the examples above). It has to have run at least once to show up in the list.
+
 ## Outputs
 
 | Output | What it holds |
@@ -146,12 +150,12 @@ In the **Change** column, ⚠️ means "worse beyond run-to-run noise", ✅ mean
 
 This repo tests itself: [`demo/`](demo/) is a small static site, and [`.github/workflows/demo.yml`](.github/workflows/demo.yml) runs this repo's own action on it for every PR, with budgets `lcp: 2500` and `total-kb: 1500`.
 
-| Demo PR | What it changes | Result (Lighthouse 13.8.0, median of 3) |
+| Demo PR | What it changes | Result (Lighthouse 13.9.1, median of 3) |
 |---|---|---|
-| [Slow PR](https://github.com/BontoJamesRod/perf-guard/pull/1) | Adds a 4.4 MB PNG hero image | Score 100 → 75, LCP 752 ms → 23.5 s, page weight 3 KB → 4.4 MB. **Check fails** (score drop + 2 budgets). |
-| [Text-only PR](https://github.com/BontoJamesRod/perf-guard/pull/2) | Rewords one sentence | Every metric unchanged. **Check passes.** |
+| [Slow PR](https://github.com/BontoJamesRod/perf-guard/pull/1) | Adds a 4.4 MB PNG hero image | Score 100 → 75, LCP 753 ms → 23.5 s, page weight 3 KB → 4.4 MB. **Check fails** (score drop + 2 budgets). |
+| [Text-only PR](https://github.com/BontoJamesRod/perf-guard/pull/2) | Rewords one sentence | No real change in any metric. **Check passes.** |
 
-These are the numbers from GitHub's own runners. A local end-to-end run (`npm run e2e`) gives nearly identical results (LCP 753 ms vs 752 ms).
+These are the numbers from GitHub's own runners. A local end-to-end run (`npm run e2e`) gives nearly identical results.
 
 **False-alarm check on a real site:** comparing my [portfolio](https://bontojamesrod.github.io/porti/) with itself (home page plus a case study, 3 runs each) passes with no ⚠️, even though the home page's LCP median moved by 447 ms between the two sides from noise alone.
 

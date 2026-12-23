@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MARKER } from '../src/comment';
-import { isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from '../src/github';
+import { commentFailureMessage, isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from '../src/github';
 
 /** An in-memory stand-in for the GitHub comments API. */
 function fakeApi(initial: { id: number; body: string }[]) {
@@ -47,5 +47,16 @@ describe('isFromFork', () => {
   it('is true for a fork, or a fork that was deleted', () => {
     expect(isFromFork(pr('someone-else/perf-guard'))).toBe(true);
     expect(isFromFork(pr(null))).toBe(true);
+  });
+});
+
+describe('commentFailureMessage', () => {
+  const failure = (status: number, message: string) => commentFailureMessage(Object.assign(new Error(message), { status }));
+
+  it('blames permissions only when GitHub refused access', () => {
+    expect(failure(403, 'Resource not accessible by integration')).toContain('pull-requests: write');
+    expect(failure(502, 'Bad gateway')).not.toContain('permissions');
+    expect(failure(502, 'Bad gateway')).toContain('re-run the job');
+    expect(commentFailureMessage('offline')).toContain('(offline)');
   });
 });

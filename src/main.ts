@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as core from '@actions/core';
@@ -8,13 +8,14 @@ import { runShell } from './exec';
 import { markerFor } from './comment';
 import { formatReport } from './format';
 import { checkoutBase, findBaseSha, removeBase } from './git';
-import { isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from './github';
+import { commentFailureMessage, isFromFork, upsertComment, type CommentsApi, type PullRequestInfo } from './github';
 import { parseOptions } from './inputs';
 import { installLighthouse, LIGHTHOUSE_VERSION, runLighthouse } from './lighthouse';
 import { measurePages } from './measure';
 import { buildResults } from './outputs';
 
 const shortSha = (sha: string) => sha.slice(0, 7);
+const isFolder = (dir: string) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 function commentsApi(token: string, pr: PullRequestInfo): CommentsApi {
   const octokit = github.getOctokit(token);
@@ -61,10 +62,10 @@ async function main(): Promise<void> {
     }
     const beforeDir = path.join(baseRoot, options.path);
     const afterDir = path.join(workspace, options.path);
-    if (!existsSync(afterDir)) {
+    if (!isFolder(afterDir)) {
       throw new Error(`The pull request has no "${options.path}" folder (looked in ${afterDir}). Check the "path" input.`);
     }
-    if (!existsSync(beforeDir)) {
+    if (!isFolder(beforeDir)) {
       core.notice(`The base branch has no "${options.path}" folder, so every page counts as new and only budgets are checked.`);
     }
 
@@ -110,10 +111,7 @@ async function main(): Promise<void> {
         const action = await upsertComment(commentsApi(core.getInput('github-token'), pr), report, markerFor(options.device));
         core.info(`PR comment ${action}.`);
       } catch (error) {
-        core.warning(
-          `Could not post the PR comment (${error instanceof Error ? error.message : String(error)}). ` +
-            'Add "permissions: pull-requests: write" to the workflow. The report is in the job summary.',
-        );
+        core.warning(commentFailureMessage(error));
       }
     }
 

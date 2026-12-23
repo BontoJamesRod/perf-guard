@@ -14,6 +14,17 @@ export function markerFor(device: Device = 'mobile'): string {
   return device === 'mobile' ? MARKER : `<!-- perf-guard:${device} -->`;
 }
 
+/** GitHub refuses comments longer than this. */
+export const MAX_COMMENT_LENGTH = 65_536;
+
+/** Shorten a report that is too long for a comment (dozens of pages), cutting between lines. The job summary has it all. */
+export function fitComment(body: string, max = MAX_COMMENT_LENGTH): string {
+  if (body.length <= max) return body;
+  const note = '\n\n**This report is too long for a comment. The full report is in the job summary.**\n';
+  const cut = body.slice(0, max - note.length);
+  return cut.slice(0, cut.lastIndexOf('\n')) + note;
+}
+
 export interface CommentLike {
   id: number;
   body?: string | null;
