@@ -10,6 +10,7 @@
 //   node scripts/e2e-local.mjs text --build            # also tests the build-command input
 //   node scripts/e2e-local.mjs slow --report-only      # fail-on-problems: false, so the check passes with a warning
 //   node scripts/e2e-local.mjs text --desktop          # device: desktop (Lighthouse desktop preset)
+//   node scripts/e2e-local.mjs slow --fork             # PR from a fork: read-only token, so no comment, but still fails
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -24,9 +25,11 @@ const twice = process.argv.includes('--twice');
 const build = process.argv.includes('--build');
 // --report-only: set fail-on-problems to false; a slow PR then still reports problems but exits 0.
 const reportOnly = process.argv.includes('--report-only');
+// --fork: the PR comes from someone else's copy of the repo, and the fake API refuses every write, like GitHub does.
+const fork = process.argv.includes('--fork');
 const desktop = process.argv.includes('--desktop');
 if (scenario !== 'slow' && scenario !== 'text') {
-  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build] [--report-only] [--desktop]');
+  console.error('Usage: node scripts/e2e-local.mjs slow|text [--twice] [--build] [--report-only] [--desktop] [--fork]');
   process.exit(2);
 }
 
@@ -97,6 +100,7 @@ const api = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url.split('?')[0]}`);
     const json = (status, data) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
     if (req.method === 'GET' && /\/issues\/7\/comments/.test(req.url)) return json(200, comments);
+    if (fork && req.method !== 'GET') return json(403, { message: 'Resource not accessible by integration' });
     if (req.method === 'POST' && /\/issues\/7\/comments/.test(req.url)) {
       const comment = { id: 1000 + comments.length, body: JSON.parse(body).body, user: { login: 'github-actions[bot]', type: 'Bot' } };
       comments.push(comment);
@@ -121,7 +125,7 @@ writeFileSync(
   JSON.stringify({
     action: 'synchronize',
     number: 7,
-    pull_request: { number: 7, base: { sha: baseSha, ref: 'main', repo }, head: { sha: headSha, ref: 'pr', repo } },
+    pull_request: { number: 7, base: { sha: baseSha, ref: 'main', repo }, head: { sha: headSha, ref: 'pr', repo: fork ? { full_name: 'someone-else/perf-guard' } : repo } },
   }),
 );
 
@@ -166,20 +170,24 @@ const last = second ?? first;
 const expectedCode = scenario === 'slow' && !reportOnly ? 1 : 0;
 const checks = [
   [`exit code is ${expectedCode}`, last.code === expectedCode && first.code === expectedCode],
-  ['exactly one PR comment exists', comments.length === 1],
-  ['comment starts with the hidden marker', comments[0]?.body.startsWith(desktop ? '<!-- perf-guard:desktop -->' : '<!-- perf-guard -->')],
-  ['compared with the base commit that was really merged', comments[0]?.body.includes(realBaseSha.slice(0, 7))],
+  ...(fork
+    ? [['no comment was attempted', requests.length === 0 && comments.length === 0]]
+    : [
+        ['exactly one PR comment exists', comments.length === 1],
+        ['comment starts with the hidden marker', comments[0]?.body.startsWith(desktop ? '<!-- perf-guard:desktop -->' : '<!-- perf-guard -->')],
+        [twice ? 'second run updated the comment (PATCH), no new POST' : 'first run created the comment (POST)',
+          twice ? requests.filter((r) => r.startsWith('PATCH')).length === 1 && requests.filter((r) => r.startsWith('POST')).length === 1
+                : requests.some((r) => r.startsWith('POST'))],
+      ]),
+  ['compared with the base commit that was really merged', last.summary.includes(realBaseSha.slice(0, 7))],
   ['job summary has the report', last.summary.includes('Perf Guard')],
   [`"passed" output is ${scenario === 'text'}`, new RegExp(`^passed<<.+\\n${scenario === 'text'}\\n`, 'm').test(last.outputs)],
   ...(desktop ? [['report says desktop', comments[0]?.body.includes('· desktop ·')]] : []),
   ...(reportOnly ? [['comment says report-only mode', comments[0]?.body.includes('report-only mode')]] : []),
   ['"results" output is set', /^results<</m.test(last.outputs)],
-  [twice ? 'second run updated the comment (PATCH), no new POST' : 'first run created the comment (POST)',
-    twice ? requests.filter((r) => r.startsWith('PATCH')).length === 1 && requests.filter((r) => r.startsWith('POST')).length === 1
-          : requests.some((r) => r.startsWith('POST'))],
 ];
 console.log('\n================ E2E RESULT ================');
-console.log(`Scenario: ${scenario}${twice ? ' (run twice)' : ''}${build ? ' (with build-command)' : ''}${reportOnly ? ' (report-only)' : ''}${desktop ? ' (desktop)' : ''}   Temp folder: ${tmp}`);
+console.log(`Scenario: ${scenario}${twice ? ' (run twice)' : ''}${build ? ' (with build-command)' : ''}${reportOnly ? ' (report-only)' : ''}${desktop ? ' (desktop)' : ''}${fork ? ' (from a fork)' : ''}   Temp folder: ${tmp}`);
 console.log('API calls:', requests.join(', '));
 for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
 writeFileSync(path.join(tmp, 'comment.md'), comments[0]?.body ?? '');

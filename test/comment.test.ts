@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findPerfGuardComment, MARKER, markerFor } from '../src/comment';
+import { findPerfGuardComment, fitComment, MARKER, markerFor, MAX_COMMENT_LENGTH } from '../src/comment';
 
 describe('findPerfGuardComment', () => {
   it('finds the comment that starts with the hidden marker', () => {
@@ -45,5 +45,22 @@ describe('markerFor', () => {
     expect(findPerfGuardComment(comments)?.id).toBe(1);
     expect(findPerfGuardComment(comments, desktop)?.id).toBe(2);
     expect(findPerfGuardComment([comments[1]!])).toBeUndefined();
+  });
+});
+
+describe('fitComment', () => {
+  it('leaves normal reports alone', () => {
+    expect(fitComment('short')).toBe('short');
+  });
+
+  it("cuts a huge report between lines, under GitHub's limit, and says so", () => {
+    const line = '| Page weight | 3 KB | 4.4 MB | bigger |';
+    const body = `${MARKER}\n${`${line}\n`.repeat(5000)}`;
+    const result = fitComment(body);
+    expect(result.length).toBeLessThanOrEqual(MAX_COMMENT_LENGTH);
+    expect(result.startsWith(MARKER)).toBe(true);
+    const [table, note] = result.split('\n\n');
+    expect(table!.endsWith(line)).toBe(true);
+    expect(note).toContain('full report is in the job summary');
   });
 });
