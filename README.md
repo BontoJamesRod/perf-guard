@@ -153,7 +153,7 @@ This repo tests itself: [`demo/`](demo/) is a small static site, and [`.github/w
 
 These are the numbers from GitHub's own runners. A local end-to-end run (`npm run e2e`) gives nearly identical results (LCP 753 ms vs 752 ms).
 
-**False-alarm check on a real site:** comparing my [portfolio](https://bontojamesrod.github.io/porti/) with itself (home page plus a case study, 3 runs each) passes with no ⚠️, even though the home page's LCP median moved by 447 ms between the two sides from noise alone.
+**False-alarm check on a real site:** comparing my [portfolio](https://bontojamesrod.github.io/portfo/) with itself (home page plus a case study, 3 runs each) passes with no ⚠️, even though the home page's LCP median moved by 447 ms between the two sides from noise alone.
 
 ## Honest limits
 
