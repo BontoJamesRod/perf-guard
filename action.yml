@@ -26,14 +26,36 @@ inputs:
     description: 'Fail if the Lighthouse performance score drops by more than this many points.'
     required: false
     default: '5'
+  device:
+    description: 'Device to test as: "mobile" (budget phone on slow 4G, Lighthouse default) or "desktop" (Lighthouse desktop preset).'
+    required: false
+    default: 'mobile'
   budgets:
     description: 'Optional limits for the pull request build, one per line: "lcp: 2500" (ms), "tbt: 300" (ms), "cls: 0.1", "total-kb: 1500".'
     required: false
     default: ''
+  comment:
+    description: 'Post the report as a pull request comment (one comment, updated on each push). Set to "false" to only write it to the job summary.'
+    required: false
+    default: 'true'
+  fail-on-problems:
+    description: 'Fail the check when the score drops too much or a budget is broken. Set to "false" for report-only mode: problems become warnings and the check passes.'
+    required: false
+    default: 'true'
   github-token:
     description: 'Token used to post the pull request comment. Needs "pull-requests: write".'
     required: false
     default: ${{ github.token }}
+
+outputs:
+  passed:
+    description: '"true" if no page broke the score limit or a budget, otherwise "false". Set even when "fail-on-problems" is false.'
+  problems:
+    description: 'The problems found, one per line, each prefixed with its page (empty when passed is "true").'
+  report:
+    description: 'The Markdown report, the same text as the PR comment and job summary.'
+  results:
+    description: 'JSON with the medians, changes and verdicts for every page and metric. Read it with fromJSON() in later steps.'
 
 runs:
   using: 'node24'

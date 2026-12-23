@@ -7,8 +7,9 @@ import { formatBytes, formatCls, formatMs, formatScore, formatSigned } from './u
  *  - same:   looks identical once rounded for display (e.g. 0.00 → 0.00)
  *  - noise:  changed, but by less than normal run-to-run variation
  *  - better / worse: changed by more than the noise threshold
+ *  - new:    the page doesn't exist on the base branch, so there is nothing to compare
  */
-export type Verdict = 'same' | 'noise' | 'better' | 'worse';
+export type Verdict = 'same' | 'noise' | 'better' | 'worse' | 'new';
 
 export interface MetricDefinition {
   key: MetricKey;
@@ -34,7 +35,8 @@ export const MIN_FILE_GROWTH = 10 * 1024;
 export interface MetricChange {
   key: MetricKey;
   label: string;
-  before: number;
+  /** Undefined for a new page. */
+  before: number | undefined;
   after: number;
   delta: number;
   verdict: Verdict;
@@ -60,6 +62,8 @@ export type Failure = ScoreDropFailure | BudgetFailure;
 
 export interface PageComparison {
   page: string;
+  /** True if the PR adds this page. Only budgets can fail then. */
+  isNew: boolean;
   metrics: MetricChange[];
   grownFiles: FileChange[];
   failures: Failure[];
@@ -132,13 +136,21 @@ export function findGrownFiles(
  * Compare the before and after summaries of one page.
  * Pass/fail uses only the medians and the configured limits, so it stays predictable.
  * The run ranges (when given) only decide which changes get ⚠️ or ✅.
+ * `before` is undefined when the PR adds the page.
  */
 export function comparePage(
   page: string,
-  before: RunMetrics | PageSummary,
+  before: RunMetrics | PageSummary | undefined,
   after: RunMetrics | PageSummary,
   options: CompareOptions,
 ): PageComparison {
+  if (!before) {
+    const metrics = METRICS.map(({ key, label }): MetricChange => {
+      return { key, label, before: undefined, after: after[key], delta: 0, verdict: 'new' };
+    });
+    return { page, isNew: true, metrics, grownFiles: [], failures: checkBudgets(after, options.budgets) };
+  }
+
   const failures: Failure[] = [];
   const drop = before.score - after.score;
   if (drop > options.maxScoreDrop) {
@@ -164,5 +176,5 @@ export function comparePage(
     };
   });
 
-  return { page, metrics, grownFiles: findGrownFiles(before.resources, after.resources), failures };
+  return { page, isNew: false, metrics, grownFiles: findGrownFiles(before.resources, after.resources), failures };
 }
